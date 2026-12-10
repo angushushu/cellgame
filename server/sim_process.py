@@ -66,6 +66,8 @@ def sim_loop(cmd_queue, event_queue, config):
     rules = WorldRuleEngine(config["world_rules_path"])
     if rules.ns.get("GENERATE_BLOCKS", True):
         world.seed_blocks(config.get("seed", 0))
+    if rules.ns.get("GENERATE_WILDLIFE", True):
+        world.seed_wildlife(config.get("seed", 0))
     tick_period = config.get("tick_ms", 3000) / 1000.0
     deadline_ratio = config.get("deadline_ms", 2500) / config.get("tick_ms", 3000)
     epoch_interval = config.get("epoch_interval", 10)

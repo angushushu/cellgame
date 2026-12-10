@@ -4,6 +4,7 @@ from cellgame.shared.models import Action
 from cellgame.server.default_world_rules import on_epoch as base_on_epoch, on_event, after_actions, before_ecology as material_effects
 
 GENERATE_BLOCKS = False  # Empty intersections have special meaning in Go.
+GENERATE_WILDLIFE = False  # Nor do animals wander across the board.
 
 MANIFEST = {"id": "go", "name": "围棋生态"}
 
@@ -11,6 +12,7 @@ MANIFEST = {"id": "go", "name": "围棋生态"}
 def on_epoch(summary, tick):
     params = base_on_epoch(summary, tick)
     params["tree_growth"] = 0  # no blocks on the board, so no trees reseeding either
+    params["wildlife"] = 0
     return params
 
 

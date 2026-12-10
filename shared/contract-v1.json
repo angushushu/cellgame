@@ -307,6 +307,7 @@
     "biomes": "optional uint8, one per tiles row; 0 = unavailable",
     "materials": "optional uint8, one per tiles row; 0 = ordinary or unavailable; check env_visible",
     "blocks": "optional uint8 per tile; 0 empty, 1 wood, 2 stone, 3 sand; check env_visible",
+    "fauna": "optional uint8 per tile; 0 none, 1 rabbit, 2 deer, 3 wolf; wild animals block moves and births, ATTACK hunts them; check env_visible",
     "legacy_local_observation": "optional local_observation in sense_batch, v2 observation layout; legacy intentions remain format 1"
   },
   "authority": "server validates effects; player programs and local models propose actions",

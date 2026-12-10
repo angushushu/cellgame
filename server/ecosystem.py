@@ -108,7 +108,7 @@ def grow_trees(arrays, rng: np.random.Generator, attempts: int) -> int:
     rolls = rng.random(attempts)
     wood_nearby = neighbour_count(arrays.blocks == WOOD)[ys, xs]
     biome = arrays.env_biome[ys, xs]
-    free = ((arrays.blocks[ys, xs] == 0) & (arrays.owner[ys, xs] == 0)
+    free = ((arrays.blocks[ys, xs] == 0) & (arrays.owner[ys, xs] == 0) & (arrays.fauna[ys, xs] == 0)
             & (arrays.env_material[ys, xs] < LAVA))
     near_tree = (wood_nearby >= 1) & (wood_nearby <= TREE_NEIGHBOURS_MAX)
     self_seeded = (biome == FOREST) & (wood_nearby == 0) & (rolls < FOREST_SEEDLING_CHANCE)

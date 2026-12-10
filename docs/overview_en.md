@@ -119,7 +119,7 @@ world-preset=go
 
 The `go` preset uses orthogonal connections and a simultaneous, tick-based liberty rule; it is **not** a complete implementation of standard Go. Other presets include `balanced`, `lush`, `challenging`, and `deep-dive`. Custom Python rules can be selected with `world-rules=path/to/rules.py` or the `--world-rules` option. Command-line options take precedence over configuration files when using the packaged entry point.
 
-The world can include biomes, food, berries, lava, and spikes. Their effects and available rule hooks are described in the [world rules guide](../docs/world_rules_zh.md). The server validates and applies the results of rule hooks; some underlying mechanics remain part of the engine.
+The world can include biomes, food, berries, lava, and spikes. Wild rabbits, deer and wolves graze, hunt and breed on their own; cells can hunt them with ATTACK, and hungry wolves bite lone cells ([wildlife and 2.5D view](../docs/WILDLIFE_zh.md)). Both web maps can switch between the top-down view and an isometric 2.5D view. Their effects and available rule hooks are described in the [world rules guide](../docs/world_rules_zh.md). The server validates and applies the results of rule hooks; some underlying mechanics remain part of the engine.
 
 ### Perception and privacy
 

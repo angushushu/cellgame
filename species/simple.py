@@ -49,6 +49,7 @@ class Percept:
     material: int | None = None
     biome: int | None = None
     block: int | None = None
+    animal: int | None = None  # 0 none, 1 rabbit, 2 deer, 3 wolf
     # None is reserved to the legacy adapter, which lacks visibility metadata.
 
     @property
@@ -76,6 +77,11 @@ class Percept:
         return self.occupant == self.ENEMY
 
     @property
+    def is_animal(self):
+        """A wild animal stands here: it blocks moves and births; ATTACK hunts it."""
+        return bool(self.animal)
+
+    @property
     def is_hidden(self):
         """Occupied by another player's cell whose details are hidden."""
         return self.occupant == self.HIDDEN
@@ -87,7 +93,7 @@ ROLE_NAMES = {obs_format.BOUNDARY: "boundary", obs_format.INTERIOR: "interior"}
 
 
 def _percept(row, layers=None):
-    layers = layers if bool(row["env_visible"]) and layers is not None else (None, None, None)
+    layers = layers if bool(row["env_visible"]) and layers is not None else (None, None, None, None)
     return Percept(int(row["dx"]), int(row["dy"]), int(row["occupant"]), int(row["species"]),
                    int(row["type"]), int(row["state"]), int(row["energy"]),
                    float(row["food"]), float(row["temp"]), bool(row["env_visible"]), *layers)

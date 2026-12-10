@@ -24,9 +24,13 @@ def _neighbors(row):
 
 
 def decide(cells, neighborhood, env, constraints, tick, observation=None):
+    # Blocks and wild animals both leave no room for a newborn; attacking one
+    # breaks the block or hunts the animal.
     blocks = {}
-    if observation is not None and "blocks" in observation:
-        blocks = {(int(t["x"]), int(t["y"])): int(b) for t, b in zip(observation["tiles"], observation["blocks"]) if t["env_visible"]}
+    for layer in ("blocks", "fauna"):
+        if observation is not None and layer in observation:
+            blocks.update({(int(t["x"]), int(t["y"])): int(b) for t, b in zip(observation["tiles"], observation[layer])
+                           if t["env_visible"] and b})
     out = []
     for i in range(cells.shape[0]):
         x, y, ct, st, en = (int(v) for v in cells[i])

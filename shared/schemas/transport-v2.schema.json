@@ -185,6 +185,9 @@
               "blocks": {
                 "$ref": "#/$defs/array"
               },
+              "fauna": {
+                "$ref": "#/$defs/array"
+              },
               "constraints": {
                 "type": "object"
               }

@@ -68,6 +68,9 @@ EAT_MAX_GAIN = 5            # max energy gained per EAT
 ARMOR_TYPE = 1
 ARMOR_DEFENSE_BONUS = 3
 ARMOR_MOVE_SURCHARGE = 1
+# Wild animals on the fauna layer (0 none, 1 rabbit, 2 deer, 3 wolf). A cell's
+# ATTACK on an animal hunts it only when the attacker's energy beats this.
+FAUNA_TOUGHNESS = (0, 2, 6, 10)
 
 # WorldDelta change flags (bitmask, spec section 2.4)
 FLAG_OWNER = 1
@@ -77,10 +80,11 @@ FLAG_STATE = 8
 FLAG_ENERGY = 16
 
 WORLD_FIELDS = ("owner", "species", "cell_type", "state", "energy",
-                "env_temp", "env_food", "env_biome", "env_material", "blocks", "bonds", "organism")
+                "env_temp", "env_food", "env_biome", "env_material", "blocks", "bonds", "organism", "fauna")
 # Server-private fields: copied with the world but not part of snapshots,
-# deltas or recordings. cell_id is a stable per-cell identity (0 = none).
-INTERNAL_FIELDS = ("cell_id",)
+# deltas or recordings. cell_id is a stable per-cell identity (0 = none);
+# fauna_energy is each wild animal's hidden energy.
+INTERNAL_FIELDS = ("cell_id", "fauna_energy")
 # Fields that travel with a cell when it moves.
 CELL_FIELDS = ("owner", "species", "cell_type", "state", "energy", "organism", "cell_id")
 
@@ -105,6 +109,8 @@ class WorldArrays:
         self.env_biome = np.zeros((h, w), dtype=np.uint8)
         self.env_material = np.zeros((h, w), dtype=np.uint8)
         self.blocks = np.zeros((h, w), dtype=np.uint8)
+        self.fauna = np.zeros((h, w), dtype=np.uint8)
+        self.fauna_energy = np.zeros((h, w), dtype=np.int16)
 
     def copy(self):
         other = WorldArrays(self.w, self.h)
