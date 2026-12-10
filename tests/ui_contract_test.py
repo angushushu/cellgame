@@ -37,6 +37,7 @@ class Inspector(HTMLParser):
 
 def check(path, client=False):
     html = path.read_text(encoding="utf-8")
+    assert '<link rel="stylesheet" href="/ui.css">' in html, f"{path} must use the shared design system"
     page = Inspector()
     page.feed(html)
     assert len(page.ids) == len(set(page.ids)), f"duplicate IDs in {path}"
@@ -78,6 +79,11 @@ def check(path, client=False):
 def main():
     check(ROOT / "client" / "console.html", True)
     check(ROOT / "server" / "spectator.html")
+    assert '<link rel="stylesheet" href="/ui.css">' in (ROOT / "client" / "guide.html").read_text(encoding="utf-8")
+    css = (ROOT / "shared" / "ui.css").read_text(encoding="utf-8")
+    assert css.count("{") == css.count("}"), "unbalanced braces in ui.css"
+    for name in (".topbar", ".panel", ".btn", ".map-frame", ".map-hud", ".stats", ".organism-tooltip"):
+        assert name in css, f"ui.css lacks {name}"
     subprocess.run(["node", "--check", str(ROOT / "shared" / "world_view.js")], check=True)
     subprocess.run(["node", str(ROOT / "tests" / "world_view_test.js")], check=True)
     print("UI CONTRACT TEST PASSED")

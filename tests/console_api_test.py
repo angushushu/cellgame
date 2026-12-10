@@ -84,6 +84,8 @@ def main():
         assert b"decide_cell" in guide and "text/html" in ctype
         asset, ctype = get_static("/world-view.js")
         assert b"CellWorldView" in asset and "javascript" in ctype
+        style, ctype = get_static("/ui.css")
+        assert b"--life" in style and ctype.startswith("text/css")
         rejected = request("/api/service/apply", {"url": "http://localhost:9000/decide"},
                            headers={"Host": "localhost:8081", "Origin": "https://example.com"},
                            expected_status=403)

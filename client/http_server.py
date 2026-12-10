@@ -27,7 +27,7 @@ from .preview import run_preview_isolated
 from cellgame.species.composer import PRESETS, build_source, validate_config
 from cellgame.shared.profiles import default_color, validate_profile
 from cellgame.shared.chat import validate_chat_text
-from cellgame.shared import RENDERER_SCRIPTS
+from cellgame.shared import WEB_ASSETS
 
 
 from cellgame import __version__ as CLIENT_VERSION
@@ -194,10 +194,11 @@ class ConsoleServer:
                     here = os.path.dirname(os.path.abspath(__file__))
                     with open(os.path.join(here, "console.html"), "rb") as f:
                         self._send(200, f.read(), "text/html; charset=utf-8")
-                elif self.path in RENDERER_SCRIPTS:
+                elif self.path in WEB_ASSETS:
                     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-                    with open(os.path.join(root, "shared", RENDERER_SCRIPTS[self.path]), "rb") as f:
-                        self._send(200, f.read(), "text/javascript; charset=utf-8")
+                    name, content_type = WEB_ASSETS[self.path]
+                    with open(os.path.join(root, "shared", name), "rb") as f:
+                        self._send(200, f.read(), content_type)
                 elif self.path == "/guide":
                     here = os.path.dirname(os.path.abspath(__file__))
                     with open(os.path.join(here, "guide.html"), "rb") as f:

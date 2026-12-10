@@ -36,4 +36,4 @@ include-package-data = true
 [tool.setuptools.package-data]
 "cellgame.client" = ["*.html"]
 "cellgame.server" = ["*.html"]
-"cellgame.shared" = ["*.js", "*.json", "schemas/*.json", "fixtures/*.json"]
+"cellgame.shared" = ["*.js", "*.css", "*.json", "schemas/*.json", "fixtures/*.json"]

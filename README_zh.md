@@ -27,7 +27,7 @@
 
 ## 快速开始
 
-需要 **Python 3.10 或更高版本**。Windows 用户依次运行 `Start-Server.bat` 和 `Start-Client.bat`，然后打开[玩家控制台](http://localhost:8081/)或[服务端控制台](http://localhost:8080/)。加入其他服务器时，在玩家控制台输入其 WebSocket 地址。
+需要 **Python 3.10 或更高版本**。Windows 用户依次运行 `Start-Server.bat` 和 `Start-Client.bat`，然后打开[物种实验室](http://localhost:8081/)（玩家）或[世界观察台](http://localhost:8080/)（服主）。加入其他服务器时，在物种实验室右上角的“连接与资料”里输入其 WebSocket 地址。
 
 <details>
 <summary>手动启动</summary>
@@ -51,7 +51,7 @@ macOS/Linux 使用 `venv/bin/python`。更多配置和启动方式见[完整说�
 | :--- | :--- |
 | 物种与本地智能体 | [物种编程指南](docs/automaton_zh.md) · [HTTP 智能体示例](examples/local_agent_service.py) |
 | Cell、Entity 与 Unity | [多尺度接口](docs/MULTISCALE.md) |
-| 世界与感知 | [世界规则](docs/world_rules_zh.md) · [感知与世界清单](docs/WORLD_MANIFEST_zh.md) · [可移动方块](docs/BLOCKS_zh.md) · [野生动物与 2.5D 视角](docs/WILDLIFE_zh.md) |
+| 世界与感知 | [世界规则](docs/world_rules_zh.md) · [感知与世界清单](docs/WORLD_MANIFEST_zh.md) · [可移动方块](docs/BLOCKS_zh.md) · [野生动物与 2.5D 视角](docs/WILDLIFE_zh.md) · [界面设计](docs/UI_zh.md) |
 | 核心与协议 | [核心标准](docs/CORE_STANDARD_zh.md) · [核心评估](docs/CORE_REVIEW_zh.md) |
 | 更多 | [完整说明（英文）](docs/overview_en.md) · [示例](examples/) · [测试](tests/) |
 
