@@ -62,7 +62,7 @@ def main():
         cwd=ROOT, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         status, body = wait_http("http://127.0.0.1:18081/")
-        assert status == 200 and "世界控制台" in body, "spectator page bad"
+        assert status == 200 and "世界观察台" in body, "spectator page bad"
         print("spectator page (server :18081): HTTP 200, marker found")
         status, body = wait_http("http://127.0.0.1:18082/")
         assert status == 200 and "物种实验室" in body, "console page bad"

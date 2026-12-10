@@ -33,9 +33,9 @@ def get(path, address="127.0.0.1"):
     return result[0]
 
 
-def get_asset():
+def get_asset(path="/world-view.js"):
     handler = object.__new__(FakeHTTPServer.handler)
-    handler.path = "/world-view.js"
+    handler.path = path
     result = []
     handler._send = lambda code, body, ctype: result.append((code, body, ctype))
     handler.do_GET()
@@ -62,6 +62,8 @@ def main():
     assert get("/api/snapshot", "192.0.2.10")[0] == 403
     code, body, ctype = get_asset()
     assert code == 200 and b"CellWorldView" in body and "javascript" in ctype
+    code, body, ctype = get_asset("/ui.css")
+    assert code == 200 and b"--life" in body and ctype.startswith("text/css")
     print("DASHBOARD API TEST PASSED")
 
 
