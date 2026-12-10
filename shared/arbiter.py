@@ -2,7 +2,9 @@
 
 Only owned source cells can act. Move, attack and reproduce target a Moore
 neighbor; eat, change, set state, sense and die target the source. Strength is
-computed from authoritative energy. Contested targets are resolved
+computed from authoritative energy. Wild animals (the fauna layer) block
+moves and births; an attack on one is a hunt that needs more strength than
+the animal's toughness. Contested targets are resolved
 deterministically; self-actions and incoming attacks are independent
 interactions. WorldState applies the accepted actions in its documented order.
 
@@ -15,7 +17,7 @@ import numpy as np
 
 from .combat import defense as combat_defense
 from .manifest import DEFAULT_RULES
-from .models import ARMOR_TYPE, INTENTION_DTYPE, MAX_ACTION, Action
+from .models import ARMOR_TYPE, FAUNA_TOUGHNESS, INTENTION_DTYPE, MAX_ACTION, Action
 from .observation import (
     R_BLOCKED, R_CONTESTED, R_DISABLED, R_DUPLICATE, R_INVALID, R_NO_ENERGY, R_OK, R_ROLE,
 )
@@ -108,8 +110,10 @@ def _preconditions_ok(rows, arrays, constraints, rules):
     is_move, is_attack = rows.is_(Action.MOVE), rows.is_(Action.ATTACK)
     is_group, is_repro, is_eat = rows.is_(Action.MOVE_GROUP), rows.is_(Action.REPRODUCE), rows.is_(Action.EAT)
     is_link, is_transfer = rows.is_(*LINK_ACTIONS), rows.is_(Action.TRANSFER)
+    fauna = getattr(arrays, "fauna", None)
+    animal = fauna[rows.ty, rows.tx] if fauna is not None else np.zeros(len(rows.arr), dtype=np.uint8)
     # Connected cells remain in place until their links are removed.
-    ok[is_move] &= (tgt_owner[is_move] == 0) & (src_bonds[is_move] == 0)
+    ok[is_move] &= (tgt_owner[is_move] == 0) & (src_bonds[is_move] == 0) & (animal[is_move] == 0)
     ok[is_group] &= (src_bonds[is_group] != 0) & ((tgt_owner[is_group] == 0) | (tgt_owner[is_group] == rows.pid[is_group]))
     ok[is_link] &= tgt_owner[is_link] == rows.pid[is_link]
     # Transfers require a pre-existing connection, not just a friendly target.
@@ -119,8 +123,11 @@ def _preconditions_ok(rows, arrays, constraints, rules):
     ok[is_transfer] &= connected[is_transfer]
     block_target = (tgt_owner == 0) & (arrays.blocks[rows.ty, rows.tx] != 0)
     enemy_target = (tgt_owner != 0) & (tgt_owner != rows.pid) & (strength > defense)
-    ok[is_attack] &= (block_target | enemy_target)[is_attack]
-    ok[is_repro] &= (tgt_owner[is_repro] == 0) & (arrays.blocks[rows.ty[is_repro], rows.tx[is_repro]] == 0)
+    toughness = np.asarray(FAUNA_TOUGHNESS)[np.minimum(animal, len(FAUNA_TOUGHNESS) - 1)]
+    hunt_target = (tgt_owner == 0) & (animal != 0) & (strength > toughness)
+    ok[is_attack] &= (block_target | enemy_target | hunt_target)[is_attack]
+    ok[is_repro] &= ((tgt_owner[is_repro] == 0) & (arrays.blocks[rows.ty[is_repro], rows.tx[is_repro]] == 0)
+                     & (animal[is_repro] == 0))
     ok[is_eat] &= arrays.env_food[rows.ty[is_eat], rows.tx[is_eat]] > 0
     return ok
 

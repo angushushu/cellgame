@@ -9,7 +9,8 @@ function context() {
     putImageData(image) { this.image = image; },
     clearRect() {}, drawImage() {}, beginPath() {}, moveTo(x,y) {this.last=[x,y];}, lineTo(x,y) {this.segments.push([this.last,[x,y]]);}, stroke() {}, save() {}, restore() {},
     fillRect() { this.rectangles++; },
-    arc() { this.arcs++; }, fill() {}, closePath() {},
+    arc() { this.arcs++; }, ellipse() { this.arcs++; }, fill() { this.fills = (this.fills || 0) + 1; }, closePath() {},
+    setTransform() {},
     strokeRect() { this.strokes++; }
   };
 }
@@ -116,4 +117,60 @@ global.matchMedia = () => ({matches:true});
 assert.strictEqual(new WorldView(canvas(), null).effectsEnabled, false);
 assert.strictEqual(new WorldView(canvas(), null, {effectsEnabled:true}).effectsEnabled, true);
 assert.strictEqual(new WorldView(canvas(), null, {effectsEnabled:false}).effectsEnabled, false);
+// Wild animals: a pixel of their own colour zoomed out, a small body zoomed in.
+const faunaView = new WorldView(canvas(), null, {effectsEnabled:false});
+const faunaLayer = new Uint8Array(100); faunaLayer[12] = 1; faunaLayer[13] = 2; faunaLayer[14] = 3;
+faunaView.update({width:10, height:10, owners:new Int32Array(100), types:new Int16Array(100), food:new Float32Array(100),
+                  fauna:faunaLayer, colors:{}});
+const faunaPixels = faunaView.bufferContext.image.data;
+for (const [index, kind] of [[12,1],[13,2],[14,3]])
+  assert.deepStrictEqual(Array.from(faunaPixels.slice(index*4, index*4+3)), CellWorldView.FAUNA_COLORS[kind]);
+faunaView.canvas.context.arcs = 0; faunaView.centerX = 3.5; faunaView.centerY = 1.5; faunaView.setZoom(2);
+assert(faunaView.canvas.context.arcs >= 6, 'animals drawn as bodies and heads when zoomed in');
+// The 2.5D view: needs its script, draws prisms, maps the pointer back to tiles.
+assert.throws(() => faunaView.setMode('3d'));
+faunaView.setMode('2.5d');
+assert.strictEqual(faunaView.isIso(), false, '2.5D waits for world_view_25d.js');
+require(path.join(__dirname, '..', 'shared', 'world_view_25d.js'));
+const isoCanvas = canvas(), iso = new WorldView(isoCanvas, null, {effectsEnabled:false});
+const isoOwners = new Int32Array(100), isoBlocks = new Uint8Array(100), isoBonds = new Uint8Array(100);
+isoOwners[55] = 1; isoOwners[56] = 1; isoBonds[55] = 1 << 4; isoBonds[56] = 1 << 3; isoBlocks[22] = 1; isoBlocks[23] = 2; isoBlocks[24] = 3;
+iso.setMode('2.5d');
+iso.update({width:10, height:10, owners:isoOwners, types:new Int16Array(100), food:new Float32Array(100), bonds:isoBonds,
+            blocks:isoBlocks, fauna:faunaLayer, biomes:new Uint8Array(100).fill(2), colors:{1:'#ff0000'}});
+assert(iso.isIso() && iso.isoGround, 'terrain image built for 2.5D');
+assert(isoCanvas.context.fills > 0, 'prisms drawn');
+// Zoomed far out a tree is one leaf prism; zoomed in it also gets a trunk.
+const bigCanvas = canvas(), big = new WorldView(bigCanvas, null, {effectsEnabled:false}), bigBlocks = new Uint8Array(65536);
+bigBlocks[128 * 256 + 128] = 1;
+big.setMode('2.5d');
+big.update({width:256, height:256, owners:new Int32Array(65536), types:new Int16Array(65536), food:new Float32Array(65536),
+            blocks:bigBlocks, colors:{}});
+const farFills = bigCanvas.context.fills;
+bigCanvas.context.fills = 0; big.setZoom(16);
+assert.strictEqual(bigCanvas.context.fills - farFills, 3, 'a trunk prism (3 faces) appears when zoomed in');
+iso.centerX = 6.5; iso.centerY = 3.5; iso.render();
+const g = iso.isoGeometry(), back = iso.isoScreenToWorld(g.ox + (6.5 - 3.5) * g.a, g.oy + (6.5 + 3.5) * g.b);
+assert(Math.abs(back.x - 6.5) < 1e-9 && Math.abs(back.y - 3.5) < 1e-9, 'iso pointer inverse');
+let isoHit = null; iso.setHoverHandler(value => { isoHit = value; });
+const center = iso.isoGeometry();
+isoCanvas.handlers.pointermove({clientX: (center.ox + (5.5 - 5.5) * center.a) / isoCanvas.width * 512,
+                                clientY: (center.oy + (5.5 + 5.5) * center.b) / isoCanvas.height * 512});
+assert(isoHit && isoHit.x === 5 && isoHit.y === 5, 'hover picks the tile under the pointer in 2.5D');
+iso.setMode('2d');
+assert.strictEqual(iso.isIso(), false);
+// The view-mode button flips modes and remembers the choice.
+const stored = {};
+global.localStorage = {getItem: key => stored[key] || null, setItem: (key, value) => { stored[key] = value; }};
+const button = {textContent: '', attrs: {}, listeners: {}, setAttribute(k, v) { this.attrs[k] = v; },
+                addEventListener(name, fn) { this.listeners[name] = fn; }};
+const toggled = new WorldView(canvas(), null, {effectsEnabled:false});
+CellWorldView.attachViewModeButton(toggled, button);
+assert.strictEqual(button.textContent, '视角：2D');
+button.listeners.click();
+assert.strictEqual(toggled.mode, '2.5d'); assert.strictEqual(stored['cellgame.viewMode'], '2.5d');
+assert.strictEqual(button.attrs['aria-pressed'], 'true');
+const restored = new WorldView(canvas(), null, {effectsEnabled:false});
+CellWorldView.attachViewModeButton(restored, {...button, listeners: {}});
+assert.strictEqual(restored.mode, '2.5d');
 console.log('WORLD VIEW TEST PASSED');

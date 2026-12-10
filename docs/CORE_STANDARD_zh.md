@@ -66,7 +66,7 @@ NumPy / 跨语言数组使用保留包装对象：
 
 ## 4. 观察与身份
 
-v2 `observation` 包含 `version=2`、`tick`、清单哈希 `manifest`、`world_run`、`cells`、`tiles`、`events`、`constraints`；另有可选的 `materials`、`biomes`、`blocks`。`cells` 只含玩家自有细胞；`tiles` 将所有自有细胞允许感知的格子去重发送一次。`validate_observation()` 检查表布局、身份重复、坐标与层对齐；`expand_observation()` 自动执行该检查，再根据清单、角色、连接和半径重建逐细胞 `percepts`。
+v2 `observation` 包含 `version=2`、`tick`、清单哈希 `manifest`、`world_run`、`cells`、`tiles`、`events`、`constraints`；另有可选的 `materials`、`biomes`、`blocks`、`fauna`（野生动物：0 无、1 兔子、2 鹿、3 狼）。`cells` 只含玩家自有细胞；`tiles` 将所有自有细胞允许感知的格子去重发送一次。`validate_observation()` 检查表布局、身份重复、坐标与层对齐；`expand_observation()` 自动执行该检查，再根据清单、角色、连接和半径重建逐细胞 `percepts`。
 
 | 情形 | 含义 | SDK 判断 |
 | --- | --- | --- |
@@ -77,7 +77,7 @@ v2 `observation` 包含 `version=2`、`tick`、清单哈希 `manifest`、`world_
 | occupant 5 | 世界外部，客户端展开时产生 | `not p.in_bounds` |
 | `env_visible=false` | 资源和环境没有被该观察者感知 | 不使用该格食物、温度、材料、群系 |
 
-隐藏属性用 `-1`；隐藏环境的食物为 `-1`、温度为 0，这个 0 不表示实测温度。materials / biomes / blocks 缺失不表示全是普通地面或没有方块；存在时是与 tiles 逐行对应的 uint8 数组，未感知行填 0。SDK 的 `p.material`、`p.biome`、`p.block`、`cell.material_here`、`cell.biome_here` 在不可用时返回 `None`。`Neighbor.observed` 区分未感知，`empty_neighbors()` 只返回已知空格。
+隐藏属性用 `-1`；隐藏环境的食物为 `-1`、温度为 0，这个 0 不表示实测温度。materials / biomes / blocks / fauna 缺失不表示全是普通地面或没有方块；存在时是与 tiles 逐行对应的 uint8 数组，未感知行填 0。SDK 的 `p.material`、`p.biome`、`p.block`、`cell.material_here`、`cell.biome_here` 在不可用时返回 `None`。`Neighbor.observed` 区分未感知，`empty_neighbors()` 只返回已知空格。
 
 参考世界材料：0 普通、1 浆果、2 熔岩、3 尖刺；群系：0 未知、1 草地、2 森林、3 沙漠、4 冻原。数字效果由世界规则决定，不能把“材料 2 一定造成 5 点伤害”写进协议。目前没有通用的材料 / 环境层注册机制，这些层是参考实现的可选扩展。
 

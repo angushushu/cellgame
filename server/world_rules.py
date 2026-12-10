@@ -12,6 +12,7 @@ import threading
 import numpy as np
 from cellgame.shared.world_parameters import DEFAULTS, validate_parameters
 from .ecosystem import grow_plants, grow_trees, shift_climate
+from .wildlife import immigrate
 
 
 class WorldView:
@@ -139,6 +140,8 @@ def apply_world_params(world, params):
     plant_growth (int 0..100): percent growth rate for plants (food); planted
         tiles grow toward their biome's capacity and spread to bare neighbours.
     tree_growth (int): sapling attempts; trees reseed next to trees.
+    wildlife (int 0..1000): migrants per kind and epoch for wild animals that
+        have nearly died out (see wildlife.py); 0 lets extinctions stand.
     reproduce_enabled (bool): world constraint for the next ticks."""
     if not isinstance(params, dict):
         return
@@ -178,6 +181,9 @@ def apply_world_params(world, params):
     tree_attempts = _bounded_int(params.get("tree_growth", 0), 0, world.w * world.h)
     if tree_attempts:
         grow_trees(world.arrays, rng, tree_attempts)
+    migrants = _bounded_int(params.get("wildlife", 0), 0, 1000)
+    if migrants:
+        immigrate(world.arrays, rng, migrants)
     if "reproduce_enabled" in params:
         world.constraints["reproduce_enabled"] = bool(params["reproduce_enabled"])
     if "metabolism_interval" in params:

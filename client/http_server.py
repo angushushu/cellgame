@@ -27,6 +27,7 @@ from .preview import run_preview_isolated
 from cellgame.species.composer import PRESETS, build_source, validate_config
 from cellgame.shared.profiles import default_color, validate_profile
 from cellgame.shared.chat import validate_chat_text
+from cellgame.shared import RENDERER_SCRIPTS
 
 
 from cellgame import __version__ as CLIENT_VERSION
@@ -87,6 +88,7 @@ class ConsoleServer:
         biome_b64 = None
         material_b64 = None
         blocks_b64 = None
+        fauna_b64 = None
         bonds_b64 = None
         organism_b64 = None
         stats = []
@@ -105,6 +107,7 @@ class ConsoleServer:
             biome_b64 = base64.b64encode(world.env_biome.tobytes()).decode("ascii")
             material_b64 = base64.b64encode(world.env_material.tobytes()).decode("ascii")
             blocks_b64 = base64.b64encode(world.blocks.tobytes()).decode("ascii")
+            fauna_b64 = base64.b64encode(world.fauna.tobytes()).decode("ascii")
             organism_b64 = base64.b64encode(world.organism.astype("<i4").tobytes()).decode("ascii")
             # 1 byte per cell: food amount, scaled (0 = none)
             food_b64 = base64.b64encode(
@@ -150,7 +153,7 @@ class ConsoleServer:
             "owner_b64": owner_b64,
             "type_b64": type_b64, "bonds_b64": bonds_b64, "organism_b64": organism_b64,
             "food_b64": food_b64, "biome_b64": biome_b64, "material_b64": material_b64, "blocks_b64": blocks_b64,
-            "seen_b64": seen_b64,
+            "fauna_b64": fauna_b64, "seen_b64": seen_b64,
             "world_w": world.w if world is not None else 256,
             "world_h": world.h if world is not None else 256,
             "log": [[t, m] for t, m in log[-50:]],
@@ -191,9 +194,9 @@ class ConsoleServer:
                     here = os.path.dirname(os.path.abspath(__file__))
                     with open(os.path.join(here, "console.html"), "rb") as f:
                         self._send(200, f.read(), "text/html; charset=utf-8")
-                elif self.path == "/world-view.js":
+                elif self.path in RENDERER_SCRIPTS:
                     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-                    with open(os.path.join(root, "shared", "world_view.js"), "rb") as f:
+                    with open(os.path.join(root, "shared", RENDERER_SCRIPTS[self.path]), "rb") as f:
                         self._send(200, f.read(), "text/javascript; charset=utf-8")
                 elif self.path == "/guide":
                     here = os.path.dirname(os.path.abspath(__file__))

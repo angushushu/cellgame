@@ -7,11 +7,15 @@ Reproduction is disabled while the mean temperature is extreme.
 Living terrain (server/ecosystem.py): plants spread across fertile meadows
 and forests, barely hold on in deserts and tundra, wither in frost and heat,
 and regrow from the edges of grazed patches; trees reseed next to trees.
+Wild animals (server/wildlife.py) are stocked at world creation unless a
+world sets GENERATE_WILDLIFE = False; WILDLIFE lets migrants return when a
+kind has nearly died out.
 """
 import math
 
 PLANT_GROWTH = 10   # percent growth rate of plants per epoch; 0 turns it off
 TREE_GROWTH = 300   # sapling attempts per epoch; 0 turns it off
+WILDLIFE = 4        # migrants per epoch for animal kinds near extinction; 0 = none
 
 
 def on_epoch(summary, tick):
@@ -31,6 +35,7 @@ def on_epoch(summary, tick):
         "reproduce_enabled": reproduce_enabled,
         "plant_growth": PLANT_GROWTH,
         "tree_growth": TREE_GROWTH,
+        "wildlife": WILDLIFE,
     }
 
 

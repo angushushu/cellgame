@@ -51,13 +51,13 @@ On macOS/Linux, use `venv/bin/python`. See the [full overview](docs/overview_en.
 | :--- | :--- |
 | Species and local agents | [Programming guide](docs/automaton_zh.md) · [HTTP agent example](examples/local_agent_service.py) |
 | Cell, Entity and Unity | [Multiscale interfaces](docs/MULTISCALE.md) |
-| Worlds and perception | [World rules](docs/world_rules_zh.md) · [Perception](docs/WORLD_MANIFEST_zh.md) · [Blocks](docs/BLOCKS_zh.md) |
+| Worlds and perception | [World rules](docs/world_rules_zh.md) · [Perception](docs/WORLD_MANIFEST_zh.md) · [Blocks](docs/BLOCKS_zh.md) · [Wildlife and 2.5D view](docs/WILDLIFE_zh.md) |
 | Integrations | [Core standard](docs/CORE_STANDARD_zh.md) · [Core review](docs/CORE_REVIEW_zh.md) |
 | More | [Full overview](docs/overview_en.md) · [Examples](examples/) · [Tests](tests/) |
 
 Most detailed guides are currently in Chinese.
 
-> **Alpha:** The world is a 2D simulation with visual depth effects. Unity is currently a local coordination view, not a persistent server-side group. The prototype has no authentication or encrypted transport; use trusted networks and run only trusted Python rules.
+> **Alpha:** The world is a 2D simulation with visual depth effects and an optional 2.5D (isometric) view. Unity is currently a local coordination view, not a persistent server-side group. The prototype has no authentication or encrypted transport; use trusted networks and run only trusted Python rules.
 
 ---
 <div align="center"><sub>Small rules. Living systems. New possibilities.</sub></div>

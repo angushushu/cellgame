@@ -22,6 +22,7 @@ import numpy as np
 from cellgame import __version__
 from cellgame.shared.chat import CHAT_HISTORY_LIMIT, CHAT_INTERVAL_SECONDS, validate_chat_text
 from cellgame.shared.manifest import build_manifest, is_legacy, manifest_hash
+from cellgame.shared import RENDERER_SCRIPTS
 from cellgame.shared.models import WorldArrays
 from cellgame.shared.profiles import default_color, validate_profile
 from cellgame.shared.protocol import array_to_b64, decode_msg, encode_msg, integer_rows
@@ -104,7 +105,7 @@ class GameServer:
             "tick": self.world_tick,
             "arrays": {f: array_to_b64(getattr(self.world, f))
                        for f in ("owner", "species", "cell_type", "state",
-                                 "energy", "env_temp", "env_food", "env_biome", "env_material", "blocks", "bonds", "organism")},
+                                 "energy", "env_temp", "env_food", "env_biome", "env_material", "blocks", "bonds", "organism", "fauna")},
             "organisms": self.organism_stats,
         }
 
@@ -438,10 +439,10 @@ class GameServer:
                             __import__("os").path.dirname(__file__),
                             "spectator.html"), "rb") as f:
                         self._send(200, f.read(), "text/html; charset=utf-8")
-                elif self.path == "/world-view.js":
+                elif self.path in RENDERER_SCRIPTS:
                     os = __import__("os")
                     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-                    with open(os.path.join(root, "shared", "world_view.js"), "rb") as f:
+                    with open(os.path.join(root, "shared", RENDERER_SCRIPTS[self.path]), "rb") as f:
                         self._send(200, f.read(), "text/javascript; charset=utf-8")
                 elif self.path == "/api/contract":
                     self._send(200, json.dumps(describe_contract()), "application/json")

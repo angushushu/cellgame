@@ -1,8 +1,8 @@
 """WorldState: the authoritative world (spec section 4.3).
 
 Owns the NumPy arrays, applies arbitrated intentions, runs the ecology
-step (energy <= 0 dies), spawns starter cells on join, kills a whole
-player on disconnect, and packs per-player sense batches.
+step (wild animals live, energy <= 0 dies), spawns starter cells on join,
+kills a whole player on disconnect, and packs per-player sense batches.
 """
 import numpy as np
 
@@ -30,6 +30,7 @@ from cellgame.shared.tick_utils import compute_delta, expand_neighborhood
 from cellgame.shared.world_parameters import DEFAULTS, action_cost
 from .organisms import Organisms
 from .terrain import generate_blocks, generate_terrain
+from .wildlife import MEAT, TOUGHNESS, population, seed_wildlife, step_wildlife
 
 
 VISUAL_LIMITS = {"move": 80, "birth": 48, "death": 40, "eat": 32, "attack": 32, "share": 24}
@@ -203,7 +204,8 @@ class WorldState:
 
     def place_cell(self, player_id, x, y, energy=10, species=None):
         """Create a founder cell on an empty tile and return its cell_id."""
-        if not (0 <= x < self.w and 0 <= y < self.h) or self.arrays.owner[y, x] != 0 or self.arrays.blocks[y, x] != 0:
+        if not (0 <= x < self.w and 0 <= y < self.h) or self.arrays.owner[y, x] != 0 or self.arrays.blocks[y, x] != 0 \
+                or self.arrays.fauna[y, x] != 0:
             raise ValueError(f"cannot place a cell at ({x}, {y})")
         A = self.arrays
         A.organism[y, x] = self.organisms.create(player_id, self.tick)
@@ -273,7 +275,8 @@ class WorldState:
             tries += 1
             x = int(np.clip(cx + int(rng.integers(-8, 9)), 0, self.w - 1))
             y = int(np.clip(cy + int(rng.integers(-8, 9)), 0, self.h - 1))
-            if self.arrays.owner[y, x] == 0 and self.arrays.blocks[y, x] == 0 and self.arrays.env_material[y, x] < 2:
+            if (self.arrays.owner[y, x] == 0 and self.arrays.blocks[y, x] == 0
+                    and self.arrays.fauna[y, x] == 0 and self.arrays.env_material[y, x] < 2):
                 self._visual("birth", x, y, x, y, player_id)
                 self.place_cell(player_id, x, y, energy=10, species=species_id)
                 placed += 1
@@ -319,6 +322,7 @@ class WorldState:
         snap_type = self.arrays.cell_type.copy()
         snap_bonds = self.arrays.bonds.copy()
         snap_blocks = self.arrays.blocks.copy()
+        snap_fauna = self.arrays.fauna.copy()
         self._blocks_changed_during_actions = set()
 
         counts = {"move": 0, "attack": 0, "reproduce": 0, "eat": 0,
@@ -396,7 +400,8 @@ class WorldState:
         # REPRODUCE
         for i in np.where(act == int(Action.REPRODUCE))[0]:
             if alive(i) and A.energy[sy[i], sx[i]] >= max(self.constraints["reproduce_min_energy"], action_cost(Action.REPRODUCE, self.constraints)) \
-                    and A.owner[ty[i], tx[i]] == 0 and A.blocks[ty[i], tx[i]] == 0:
+                    and A.owner[ty[i], tx[i]] == 0 and A.blocks[ty[i], tx[i]] == 0 \
+                    and A.fauna[ty[i], tx[i]] == 0:
                 A.energy[sy[i], sx[i]] -= action_cost(Action.REPRODUCE, self.constraints)
                 parent_id = int(A.organism[sy[i], sx[i]])
                 if not parent_id:
@@ -422,7 +427,7 @@ class WorldState:
             if A.blocks[ty[i], tx[i]]:
                 move_cost += self.constraints["push_cost"]
             if alive(i) and A.bonds[sy[i], sx[i]] == 0 and A.energy[sy[i], sx[i]] >= move_cost \
-                    and A.owner[ty[i], tx[i]] == 0:
+                    and A.owner[ty[i], tx[i]] == 0 and A.fauna[ty[i], tx[i]] == 0:
                 push = self._plan_push([(int(tx[i]), int(ty[i]))], int(tx[i]-sx[i]), int(ty[i]-sy[i]))
                 if push is None:
                     continue
@@ -462,7 +467,8 @@ class WorldState:
             if len(component) > self.constraints.get("group_move_max_cells", 256) or component & attacked:
                 continue
             dx, dy = int(tx[i] - sx[i]), int(ty[i] - sy[i])
-            if any(not (0 <= x + dx < self.w and 0 <= y + dy < self.h) or (A.owner[y+dy, x+dx] != 0 and (x+dx, y+dy) not in component) for x, y in component):
+            if any(not (0 <= x + dx < self.w and 0 <= y + dy < self.h) or (A.owner[y+dy, x+dx] != 0 and (x+dx, y+dy) not in component) or A.fauna[y+dy, x+dx] != 0
+                   for x, y in component):
                 continue
             push = self._plan_push([(x + dx, y + dy) for x, y in component if (x + dx, y + dy) not in component], dx, dy)
             if push is None:
@@ -492,6 +498,11 @@ class WorldState:
         # ATTACK (lands only if the victim is still the same owner's cell)
         for i in np.where(act == int(Action.ATTACK))[0]:
             x, y = int(tx[i]), int(ty[i])
+            if snap_owner[y, x] == 0 and snap_fauna[y, x] != 0:
+                if self._hunt(i, x, y, int(snap_fauna[y, x]), alive(i), sx[i], sy[i], strength[i], player_ids[i]):
+                    applied[i] = True
+                    counts["attack"] += 1
+                continue
             if snap_owner[y, x] == 0 and snap_blocks[y, x] != 0:
                 cost = self.constraints["block_attack_cost"]
                 if (alive(i) and A.energy[sy[i], sx[i]] >= cost and A.owner[y, x] == 0
@@ -533,6 +544,24 @@ class WorldState:
         generated = generate_blocks(a.env_biome, allowed, seed)
         a.blocks[generated != 0] = generated[generated != 0]
 
+    def seed_wildlife(self, seed=0):
+        """Stock rabbits, deer and wolves in their home biomes, reproducibly."""
+        return seed_wildlife(self.arrays, seed)
+
+    def _hunt(self, i, x, y, kind, alive, sx, sy, strength, player_id):
+        """ATTACK on a wild animal: a strong enough cell kills and eats it."""
+        A = self.arrays
+        cost = action_cost(Action.ATTACK, self.constraints)
+        if not alive or A.fauna[y, x] != kind or A.energy[sy, sx] < cost or strength <= TOUGHNESS[kind]:
+            return False
+        A.fauna[y, x] = 0
+        A.fauna_energy[y, x] = 0
+        A.energy[sy, sx] = min(32767, int(A.energy[sy, sx]) - cost + int(MEAT[kind]))
+        self._visual("attack", sx, sy, x, y, player_id, A.cell_type[sy, sx])
+        self.last_rule_events.append({"type": "hunt", "x": int(sx), "y": int(sy), "animal": kind,
+                                      "cell_id": int(A.cell_id[sy, sx])})
+        return True
+
     def _plan_push(self, starts, dx, dy):
         """Plan parallel block chains atomically; cells and edges stop them."""
         a = self.arrays
@@ -543,7 +572,7 @@ class WorldState:
                 if len(blocks) > 64:
                     return None
                 x, y = x + dx, y + dy
-            if not (0 <= x < self.w and 0 <= y < self.h) or a.owner[y, x]:
+            if not (0 <= x < self.w and 0 <= y < self.h) or a.owner[y, x] or a.fauna[y, x]:
                 return None
         return sorted(blocks, key=lambda p: p[0]*dx + p[1]*dy, reverse=True), dx, dy
 
@@ -561,6 +590,7 @@ class WorldState:
         lava = a.env_material == 2
         a.blocks[lava & (a.blocks == 1)] = 0
         a.blocks[lava & (a.blocks == 3)] = 2
+        self._wildlife_step()
         interval = self.constraints["metabolism_interval"]
         if interval and self.tick > 0 and self.tick % interval == 0:
             self._metabolize()
@@ -575,6 +605,25 @@ class WorldState:
             self._clear_mask(mask)
             self.version += 1
         return n
+
+    def _wildlife_step(self):
+        """Animals graze, hunt, wander and breed; cells a wolf drained die bitten."""
+        report = step_wildlife(self.arrays, self.rng)
+        A = self.arrays
+        for x, y in report.bites:
+            if not A.owner[y, x]:
+                continue
+            owner = int(A.owner[y, x])
+            self._visual("attack", x, y, x, y, owner, A.cell_type[y, x])
+            if A.energy[y, x] <= 0:
+                self._visual("death", x, y, x, y, owner, A.cell_type[y, x])
+                self._event(owner, EVENT_DIED, A.cell_id[y, x], 0, DIED_ATTACK)
+                self._clear_bonds(x, y)
+                self._clear_cell(x, y)
+        if report.bites:
+            self.version += 1
+        self.last_wildlife = report
+        return report
 
     def _metabolize(self):
         rules, occupied = self.rules, self.arrays.owner != 0
@@ -631,7 +680,7 @@ class WorldState:
         self._last_organism_metadata = metadata
         delta = compute_delta(self._last_sent, self.arrays)
         environment = {}
-        for field in ("env_food", "env_temp", "blocks", "bonds", "organism"):
+        for field in ("env_food", "env_temp", "blocks", "bonds", "organism", "fauna"):
             if not np.array_equal(getattr(self._last_sent, field), getattr(self.arrays, field)):
                 environment[field] = getattr(self.arrays, field).copy()
         self._last_sent = self.arrays.copy()
@@ -659,6 +708,7 @@ class WorldState:
             "total_food": float(self.arrays.env_food.sum()),
             "mean_temp": float(self.arrays.env_temp.mean()),
             "cells_per_player": per_species,
+            "animals": population(self.arrays),
             "total_cells": int((self.arrays.owner != 0).sum()),
             "constraints": dict(self.constraints),
         }
