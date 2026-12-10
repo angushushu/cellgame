@@ -51,7 +51,9 @@ def main():
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     client = None
     try:
-        wait_http(f"http://127.0.0.1:{HTTP}/")
+        # The page answers before the world is generated; /api/snapshot
+        # returns 503 until the first tick, so wait for it instead.
+        wait_http(f"http://127.0.0.1:{HTTP}/api/snapshot", timeout=60)
         # 4. spectator with no players
         snap = get(f"http://127.0.0.1:{HTTP}/api/snapshot")
         assert snap["players"] == [], f"expected no players, got {snap['players']}"
