@@ -63,6 +63,7 @@ body{background:radial-gradient(ellipse at 75% -10%,#183d2b 0,transparent 42%),#
 </div></div><p class="foot">显示的是服务器当前状态。世界规则和玩家的本地控制器相互独立。</p></main>
 <div id="organismTooltip" class="organism-tooltip" role="tooltip" hidden></div>
 <script src="/world-view.js"></script>
+<script src="/world-view-pixels.js"></script>
 <script src="/world-view-25d.js"></script>
 <script>
 const $=id=>document.getElementById(id);let owner=new Int32Array(256*256),types=new Int16Array(256*256),species=new Int16Array(256*256),energy=new Int16Array(256*256),food=new Float32Array(256*256),bonds=new Uint8Array(256*256),biomes=null,materials=null,blocks=null,fauna=null,organisms=null,adminMap=false,width=256,height=256,tick=0,players={},socket=null,connected=false,gamePort=8765,settingsInitialized=false,hasWorld=false,chatMessages=[];

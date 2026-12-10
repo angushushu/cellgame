@@ -5,8 +5,9 @@
  * - droplet mode: each cell is a round droplet, and bonded cells are joined by
  *   thick rounded bridges, so a bonded entity reads as one liquid body.
  * The world itself stays a 2D grid; shapes are visual only.
- * setMode('2.5d') switches to the isometric view in world_view_25d.js, when
- * that script is loaded; it reuses the data, effects and controls here.
+ * setMode('2.5d') switches to the isometric voxel view in world_view_25d.js
+ * (with world_view_pixels.js), when those scripts are loaded; it reuses the
+ * data, effects and controls here.
  */
 (function (root) {
   'use strict';
@@ -332,11 +333,11 @@
         if (this.canvas.width !== width) this.canvas.width = width;
         if (this.canvas.height !== height) this.canvas.height = height;
       }
+      if (this.isIso()) { this.renderIso(this.now(), this.animatedTiles(this.now())); return; }
       const {w,h,x0,y0} = this.viewport();
       const ctx = this.context, cw = this.canvas.width, ch = this.canvas.height;
       const sx = cw / w, sy = ch / h, time = this.now(), hidden = this.animatedTiles(time);
       ctx.imageSmoothingEnabled = false;
-      if (this.isIso()) { this.renderIso(time, hidden); return; }
       ctx.fillStyle = this.data.seen ? '#040806' : '#09120e';
       ctx.fillRect(0, 0, cw, ch);
       if (Math.min(sx, sy) < VECTOR_MIN) {
@@ -399,6 +400,7 @@
           ctx.globalAlpha = seen === 2 ? .42 : 1;
           ctx.fillStyle = 'rgb(' + color.join(',') + ')';
           ctx.fillRect((x-x0+.08)*sx, (y-y0+.08)*sy, sx*.84, sy*.84);
+          if (s >= 8 && root.CellWorldView.Pixels) root.CellWorldView.Pixels.tile2d(ctx, d.blocks[i], (x-x0+.08)*sx, (y-y0+.08)*sy, s*.84, x, y);
           ctx.globalAlpha = 1;
         }
         if (d.owners[i]) { if (!hidden.has(i)) cells.push(i); }
