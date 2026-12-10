@@ -1,11 +1,17 @@
 """围棋式世界：正交连接，行动后无气群同时死亡。"""
 import numpy as np
 from cellgame.shared.models import Action
-from cellgame.server.default_world_rules import on_epoch, on_event, after_actions, before_ecology as material_effects
+from cellgame.server.default_world_rules import on_epoch as base_on_epoch, on_event, after_actions, before_ecology as material_effects
 
 GENERATE_BLOCKS = False  # Empty intersections have special meaning in Go.
 
 MANIFEST = {"id": "go", "name": "围棋生态"}
+
+
+def on_epoch(summary, tick):
+    params = base_on_epoch(summary, tick)
+    params["tree_growth"] = 0  # no blocks on the board, so no trees reseeding either
+    return params
 
 
 def filter_actions(intentions, players, world_view, tick):

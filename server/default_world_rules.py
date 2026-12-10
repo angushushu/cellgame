@@ -1,10 +1,17 @@
-"""Demo world rules: resource regrowth + temperature cycle.
+"""Demo world rules: living terrain, resource regrowth + temperature cycle.
 
 on_epoch runs every epoch_interval ticks (default 10). It returns global
 parameter adjustments; the engine applies them (see world_rules.py).
 Reproduction is disabled while the mean temperature is extreme.
+
+Living terrain (server/ecosystem.py): plants spread across fertile meadows
+and forests, barely hold on in deserts and tundra, wither in frost and heat,
+and regrow from the edges of grazed patches; trees reseed next to trees.
 """
 import math
+
+PLANT_GROWTH = 10   # percent growth rate of plants per epoch; 0 turns it off
+TREE_GROWTH = 300   # sapling attempts per epoch; 0 turns it off
 
 
 def on_epoch(summary, tick):
@@ -22,6 +29,8 @@ def on_epoch(summary, tick):
         "food_regrow_near_cells": 30,
         "temp_delta": temp_delta,
         "reproduce_enabled": reproduce_enabled,
+        "plant_growth": PLANT_GROWTH,
+        "tree_growth": TREE_GROWTH,
     }
 
 

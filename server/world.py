@@ -29,6 +29,7 @@ from cellgame.shared.observation import (
 from cellgame.shared.tick_utils import compute_delta, expand_neighborhood
 from cellgame.shared.world_parameters import DEFAULTS, action_cost
 from .organisms import Organisms
+from .terrain import generate_blocks, generate_terrain
 
 
 VISUAL_LIMITS = {"move": 80, "birth": 48, "death": 40, "eat": 32, "attack": 32, "share": 24}
@@ -59,25 +60,18 @@ class WorldState:
         self._visual_events = []
         self._visual_counts = {}
         self._last_sent = self.arrays.copy()
-        rng = np.random.default_rng(seed)
-        # Smooth deterministic ecological regions, fixed for this world run.
-        # 1 meadow, 2 forest, 3 desert, 4 tundra.
-        gy = np.linspace(0, h - 1, max(2, h // 32 + 2))
-        gx = np.linspace(0, w - 1, max(2, w // 32 + 2))
-        coarse = rng.random((len(gy), len(gx)))
-        horizontal = np.array([np.interp(np.arange(w), gx, row) for row in coarse])
-        field = np.array([np.interp(np.arange(h), gy, horizontal[:, x]) for x in range(w)]).T
-        self.arrays.env_biome = np.digitize(field, [0.35, 0.50, 0.65]).astype(np.uint8) + 1
-        probabilities = np.array([0.08, 0.09, 0.14, 0.035, 0.055])
-        mask = rng.random((h, w)) < probabilities[self.arrays.env_biome]
-        self.arrays.env_food[mask] = rng.uniform(5, 20, size=int(mask.sum())).astype(np.float32)
-        temperatures = np.array([20, 20, 23, 30, 8], dtype=np.float32)
-        self.arrays.env_temp = (temperatures[self.arrays.env_biome] + rng.normal(0, 0.5, (h, w))).astype(np.float32)
-        # 0 regular ground, 1 berry habitat, 2 lava, 3 spikes.
-        roll = rng.random((h, w))
-        self.arrays.env_material = np.where(roll < .006, 2, np.where(roll < .014, 3,
-                                          np.where((self.arrays.env_biome == 2) & (roll < .10), 1, 0))).astype(np.uint8)
-        self.arrays.env_food[self.arrays.env_material >= 2] = 0
+        # Climate-driven biomes (1 meadow, 2 forest, 3 desert, 4 tundra),
+        # materials (0 ground, 1 berry, 2 lava, 3 spikes) and starting plants,
+        # fixed for this world run; see terrain.py.
+        terrain = generate_terrain(w, h, seed)
+        self.arrays.env_biome = terrain.biome
+        self.arrays.env_material = terrain.material
+        self.arrays.env_food = terrain.food
+        self.arrays.env_temp = terrain.temperature.copy()
+        # Seasons shift the whole climate by an offset; the base map is kept
+        # so cold and hot regions survive any number of cycles.
+        self.base_temp = terrain.temperature
+        self.temp_offset = 0.0
 
     def _visual(self, kind, x, y, tx, ty, owner, cell_type=0):
         # Visual effects are best-effort and bounded; they never affect rules.
@@ -533,14 +527,11 @@ class WorldState:
         return counts
 
     def seed_blocks(self, seed=0):
-        """Populate sparse wood, stone and sand on safe ground, reproducibly."""
-        rng = np.random.default_rng(seed + 83417)
+        """Grow groves, outcrops and dunes on safe empty ground, reproducibly."""
         a = self.arrays
-        roll = rng.random((self.h, self.w))
-        allowed = (a.owner == 0) & (a.env_material < 2)
-        a.blocks[allowed & (roll < .025)] = 1  # wood
-        a.blocks[allowed & (roll >= .025) & (roll < .045)] = 2  # stone
-        a.blocks[allowed & (roll >= .045) & (roll < .065)] = 3  # sand
+        allowed = (a.owner == 0) & (a.env_material < 2) & (a.blocks == 0)
+        generated = generate_blocks(a.env_biome, allowed, seed)
+        a.blocks[generated != 0] = generated[generated != 0]
 
     def _plan_push(self, starts, dx, dy):
         """Plan parallel block chains atomically; cells and edges stop them."""
