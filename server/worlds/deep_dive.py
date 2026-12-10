@@ -52,7 +52,8 @@ def on_epoch(summary, tick):
     params = base_on_epoch(summary, tick)
     # A thin local trickle keeps blind organisms alive but hungry; the rich
     # food is in the fertile zone (tuned with tests/blanket_experiment.py).
-    params.update(food_regrow=150, food_regrow_near_cells=20)
+    # Plants stay off: spreading meadows would compete with the hidden zone.
+    params.update(food_regrow=150, food_regrow_near_cells=20, plant_growth=0)
     return params
 
 

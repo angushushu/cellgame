@@ -11,6 +11,7 @@ import threading
 
 import numpy as np
 from cellgame.shared.world_parameters import DEFAULTS, validate_parameters
+from .ecosystem import grow_plants, grow_trees, shift_climate
 
 
 class WorldView:
@@ -109,10 +110,35 @@ class WorldRuleEngine:
         return result if isinstance(result, list) else [], err
 
 
+def _bounded_int(value, low: int, high: int) -> int:
+    """An int within [low, high]; anything that is not an int (or bool) is low."""
+    if type(value) is not int:
+        return low
+    return max(low, min(high, value))
+
+
+def _shift_temperature(world, delta: float) -> None:
+    """Shift the climate while keeping its geography (see ecosystem.shift_climate)."""
+    base = getattr(world, "base_temp", None)
+    offset = getattr(world, "temp_offset", 0.0)
+    current = world.arrays.env_temp
+    if base is None or base.shape != current.shape or not np.array_equal(
+            current, np.clip(base + offset, 0.0, 40.0).astype(np.float32)):
+        # Someone replaced the field directly: adopt it as the new base map.
+        base, offset = current.astype(np.float32).copy(), 0.0
+    world.base_temp = base
+    world.temp_offset, world.arrays.env_temp = shift_climate(base, offset, delta)
+
+
 def apply_world_params(world, params):
     """Interpret an on_epoch return dict. Known keys:
     food_regrow (int): scatter that much food onto random cells.
-    temp_delta (float): shift the whole temperature field.
+    food_regrow_near_cells (int): scatter food next to living cells.
+    temp_delta (float): shift the whole climate; cold and hot regions keep
+        their difference (values are clipped to 0..40 only for display/rules).
+    plant_growth (int 0..100): percent growth rate for plants (food); planted
+        tiles grow toward their biome's capacity and spread to bare neighbours.
+    tree_growth (int): sapling attempts; trees reseed next to trees.
     reproduce_enabled (bool): world constraint for the next ticks."""
     if not isinstance(params, dict):
         return
@@ -143,9 +169,15 @@ def apply_world_params(world, params):
         amounts = rng.uniform(3, 10, size=local_n).astype(np.float32)
         np.add.at(world.arrays.env_food, (yy[safe], xx[safe]), amounts[safe])
     dt = float(params.get("temp_delta", 0.0))
-    if dt:
-        world.arrays.env_temp = np.clip(
-            world.arrays.env_temp + dt, 0.0, 40.0).astype(np.float32)
+    if dt and np.isfinite(dt):
+        _shift_temperature(world, dt)
+    # Living terrain (ecosystem.py): plants regrow/spread, trees reseed.
+    plant_rate = _bounded_int(params.get("plant_growth", 0), 0, 100)
+    if plant_rate:
+        grow_plants(world.arrays, rng, plant_rate)
+    tree_attempts = _bounded_int(params.get("tree_growth", 0), 0, world.w * world.h)
+    if tree_attempts:
+        grow_trees(world.arrays, rng, tree_attempts)
     if "reproduce_enabled" in params:
         world.constraints["reproduce_enabled"] = bool(params["reproduce_enabled"])
     if "metabolism_interval" in params:
