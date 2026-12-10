@@ -7,10 +7,10 @@ function context() {
     strokes: 0, rectangles: 0, arcs: 0, segments: [], image: null, imageSmoothingEnabled: true,
     createImageData(w, h) { return {data: new Uint8ClampedArray(w*h*4)}; },
     putImageData(image) { this.image = image; },
-    clearRect() {}, drawImage() {}, beginPath() {}, moveTo(x,y) {this.last=[x,y];}, lineTo(x,y) {this.segments.push([this.last,[x,y]]);}, stroke() {}, save() {}, restore() {},
+    clearRect() {}, drawImage() { this.images = (this.images || 0) + 1; }, createPattern() { this.patterns = (this.patterns || 0) + 1; return {}; }, beginPath() {}, moveTo(x,y) {this.last=[x,y];}, lineTo(x,y) {this.segments.push([this.last,[x,y]]);}, stroke() {}, save() {}, restore() {},
     fillRect() { this.rectangles++; },
     arc() { this.arcs++; }, ellipse() { this.arcs++; }, fill() { this.fills = (this.fills || 0) + 1; }, closePath() {},
-    setTransform() {},
+    setTransform() {}, translate() {}, scale() {}, quadraticCurveTo() { this.curves = (this.curves || 0) + 1; },
     strokeRect() { this.strokes++; }
   };
 }
@@ -131,6 +131,7 @@ assert(faunaView.canvas.context.arcs >= 6, 'animals drawn as bodies and heads wh
 assert.throws(() => faunaView.setMode('3d'));
 faunaView.setMode('2.5d');
 assert.strictEqual(faunaView.isIso(), false, '2.5D waits for world_view_25d.js');
+require(path.join(__dirname, '..', 'shared', 'world_view_pixels.js'));
 require(path.join(__dirname, '..', 'shared', 'world_view_25d.js'));
 const isoCanvas = canvas(), iso = new WorldView(isoCanvas, null, {effectsEnabled:false});
 const isoOwners = new Int32Array(100), isoBlocks = new Uint8Array(100), isoBonds = new Uint8Array(100);
@@ -139,16 +140,40 @@ iso.setMode('2.5d');
 iso.update({width:10, height:10, owners:isoOwners, types:new Int16Array(100), food:new Float32Array(100), bonds:isoBonds,
             blocks:isoBlocks, fauna:faunaLayer, biomes:new Uint8Array(100).fill(2), colors:{1:'#ff0000'}});
 assert(iso.isIso() && iso.isoGround, 'terrain image built for 2.5D');
-assert(isoCanvas.context.fills > 0, 'prisms drawn');
-// Zoomed far out a tree is one leaf prism; zoomed in it also gets a trunk.
-const bigCanvas = canvas(), big = new WorldView(bigCanvas, null, {effectsEnabled:false}), bigBlocks = new Uint8Array(65536);
-bigBlocks[128 * 256 + 128] = 1;
-big.setMode('2.5d');
-big.update({width:256, height:256, owners:new Int32Array(65536), types:new Int16Array(65536), food:new Float32Array(65536),
-            blocks:bigBlocks, colors:{}});
-const farFills = bigCanvas.context.fills;
-bigCanvas.context.fills = 0; big.setZoom(16);
-assert.strictEqual(bigCanvas.context.fills - farFills, 3, 'a trunk prism (3 faces) appears when zoomed in');
+const ops = c => (c.fills || 0) + (c.rectangles || 0) + (c.images || 0);
+assert(ops(isoCanvas.context) > 0 && ops(iso.isoStatic.context) > 0, 'living cubes and the landscape layer drawn');
+// Blocks are painted into a cached landscape layer: far away they are a few
+// flat-shaded faces, close up they are stacks of pixel-textured voxels.
+function landscape(kind, zoom, biome) {
+  const c = canvas(), view = new WorldView(c, null, {effectsEnabled:false}), blocks = new Uint8Array(65536);
+  if (kind) blocks[128 * 256 + 128] = kind;
+  view.setMode('2.5d');
+  view.update({width:256, height:256, owners:new Int32Array(65536), types:new Int16Array(65536), food:new Float32Array(65536),
+               blocks, biomes:new Uint8Array(65536).fill(biome || 2), colors:{}});
+  const ctx = view.isoStatic.context;
+  ctx.fills = 0; ctx.rectangles = 0;
+  view.centerX = 128.5; view.centerY = 128.5; view.setZoom(zoom);
+  return {fills: ctx.fills, rectangles: ctx.rectangles};
+}
+const bare = landscape(0, 1), bareNear = landscape(0, 16);
+for (const [kind, biome, boxes] of [[1, 2, 5], [1, 1, 3], [2, 4, 1], [3, 3, 1]]) {
+  const far = landscape(kind, 1, biome), near = landscape(kind, 16, biome);
+  assert(far.fills - bare.fills >= 1 && far.rectangles === bare.rectangles, 'block ' + kind + ' is flat-shaded far away');
+  assert.strictEqual(near.rectangles - bareNear.rectangles, 3 * boxes, 'block ' + kind + ' is ' + boxes + ' textured boxes close up');
+}
+assert(CellWorldView.Pixels.mat('stone').top.width === 16, 'pixel textures generated');
+// The landscape layer is reused between frames until the view or the world changes.
+const cache = iso.isoStatic.context, before = ops(cache);
+iso.render();
+assert.strictEqual(ops(cache), before, 'cached landscape not repainted for an unchanged frame');
+iso.centerX += 1; iso.render();
+assert(ops(cache) > before, 'panning repaints the landscape');
+// 2D close-ups draw the blocks' pixel textures.
+const flatCanvas = canvas(), flatView = new WorldView(flatCanvas, null, {effectsEnabled:false}), flatBlocks = new Uint8Array(100);
+flatBlocks[44] = 1; flatBlocks[45] = 2; flatBlocks[46] = 3;
+flatView.update({width:10, height:10, owners:new Int32Array(100), types:new Int16Array(100), food:new Float32Array(100), blocks:flatBlocks, colors:{}});
+flatCanvas.context.images = 0; flatView.setZoom(4);
+assert(flatCanvas.context.images >= 3, '2D block textures when zoomed in');
 iso.centerX = 6.5; iso.centerY = 3.5; iso.render();
 const g = iso.isoGeometry(), back = iso.isoScreenToWorld(g.ox + (6.5 - 3.5) * g.a, g.oy + (6.5 + 3.5) * g.b);
 assert(Math.abs(back.x - 6.5) < 1e-9 && Math.abs(back.y - 3.5) < 1e-9, 'iso pointer inverse');
