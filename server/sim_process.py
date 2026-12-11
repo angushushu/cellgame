@@ -9,7 +9,7 @@ network loop. Talks to the main process over multiprocessing queues:
                             ("delta", delta_dict),
                             ("player_joined", pid, name),
                             ("player_died", pid, reason),
-                            ("tick", tick, summary_dict)
+                            ("tick", tick, summary_dict, counts, kills)
 
 Per tick:
   1. arbitrate last window's intentions, apply, ecology step
@@ -33,6 +33,7 @@ from cellgame.shared.contract import MAX_SILENT_TICKS
 from cellgame.shared.models import INTENTION_DTYPE
 from cellgame.shared.protocol import encode_msg
 from .perception import gather_observation
+from .spawning import SpawnRules
 from .world import WorldState
 
 from .kernel import resolve_tick
@@ -61,6 +62,7 @@ def sim_loop(cmd_queue, event_queue, config):
         seed=config.get("seed", 0),
     )
     world.configure(manifest)
+    world.spawn_rules = SpawnRules.from_config(config.get("spawn"))
     from cellgame.shared.world_parameters import validate_parameters
     world.constraints.update(validate_parameters(config.get("world_parameters", {})))
     rules = WorldRuleEngine(config["world_rules_path"])
@@ -222,7 +224,7 @@ def sim_loop(cmd_queue, event_queue, config):
         delta = world.delta_since_last_sent()
         emit(("delta", delta))
         counts["ecology_deaths"] = getattr(world, "_last_ecology", 0)
-        emit(("tick", tick, world.summary(), counts))
+        emit(("tick", tick, world.summary(), counts, dict(world.last_kills)))
 
         elapsed = time.monotonic() - t0
         if elapsed < tick_period:

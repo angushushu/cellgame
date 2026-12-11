@@ -131,7 +131,7 @@ assert(faunaView.canvas.context.arcs >= 6, 'animals drawn as bodies and heads wh
 assert.throws(() => faunaView.setMode('3d'));
 faunaView.setMode('2.5d');
 assert.strictEqual(faunaView.isIso(), false, '2.5D waits for world_view_25d.js');
-require(path.join(__dirname, '..', 'shared', 'world_view_pixels.js'));
+require(path.join(__dirname, '..', 'shared', 'world_view_models.js'));
 require(path.join(__dirname, '..', 'shared', 'world_view_25d.js'));
 const isoCanvas = canvas(), iso = new WorldView(isoCanvas, null, {effectsEnabled:false});
 const isoOwners = new Int32Array(100), isoBlocks = new Uint8Array(100), isoBonds = new Uint8Array(100);
@@ -142,8 +142,8 @@ iso.update({width:10, height:10, owners:isoOwners, types:new Int16Array(100), fo
 assert(iso.isIso() && iso.isoGround, 'terrain image built for 2.5D');
 const ops = c => (c.fills || 0) + (c.rectangles || 0) + (c.images || 0);
 assert(ops(isoCanvas.context) > 0 && ops(iso.isoStatic.context) > 0, 'living cubes and the landscape layer drawn');
-// Blocks are painted into a cached landscape layer: far away they are a few
-// flat-shaded faces, close up they are stacks of pixel-textured voxels.
+// Blocks are painted into a cached landscape layer: far away one flat-shaded
+// box, close up a small stack of flat-shaded boxes (three faces each).
 function landscape(kind, zoom, biome) {
   const c = canvas(), view = new WorldView(c, null, {effectsEnabled:false}), blocks = new Uint8Array(65536);
   if (kind) blocks[128 * 256 + 128] = kind;
@@ -156,24 +156,38 @@ function landscape(kind, zoom, biome) {
   return {fills: ctx.fills, rectangles: ctx.rectangles};
 }
 const bare = landscape(0, 1), bareNear = landscape(0, 16);
-for (const [kind, biome, boxes] of [[1, 2, 5], [1, 1, 3], [2, 4, 1], [3, 3, 1]]) {
+for (const [kind, biome, boxes] of [[1, 2, 4], [1, 1, 2], [2, 4, 1], [3, 3, 1]]) {
   const far = landscape(kind, 1, biome), near = landscape(kind, 16, biome);
   assert(far.fills - bare.fills >= 1 && far.rectangles === bare.rectangles, 'block ' + kind + ' is flat-shaded far away');
-  assert.strictEqual(near.rectangles - bareNear.rectangles, 3 * boxes, 'block ' + kind + ' is ' + boxes + ' textured boxes close up');
+  assert.strictEqual(near.fills - bareNear.fills, 3 * boxes, 'block ' + kind + ' is ' + boxes + ' boxes close up');
+  assert.strictEqual(near.rectangles, bareNear.rectangles, 'no textures close up');
 }
-assert(CellWorldView.Pixels.mat('stone').top.width === 16, 'pixel textures generated');
+assert.strictEqual(CellWorldView.Models.flat([10, 20, 30]), CellWorldView.Models.flat([10, 20, 30]), 'materials cached');
 // The landscape layer is reused between frames until the view or the world changes.
 const cache = iso.isoStatic.context, before = ops(cache);
 iso.render();
 assert.strictEqual(ops(cache), before, 'cached landscape not repainted for an unchanged frame');
 iso.centerX += 1; iso.render();
 assert(ops(cache) > before, 'panning repaints the landscape');
-// 2D close-ups draw the blocks' pixel textures.
-const flatCanvas = canvas(), flatView = new WorldView(flatCanvas, null, {effectsEnabled:false}), flatBlocks = new Uint8Array(100);
-flatBlocks[44] = 1; flatBlocks[45] = 2; flatBlocks[46] = 3;
-flatView.update({width:10, height:10, owners:new Int32Array(100), types:new Int16Array(100), food:new Float32Array(100), blocks:flatBlocks, colors:{}});
-flatCanvas.context.images = 0; flatView.setZoom(4);
-assert(flatCanvas.context.images >= 3, '2D block textures when zoomed in');
+// 2D close-ups draw each block as one flat tile over the ground image.
+function flatTiles(blocks) {
+  const c = canvas(), view = new WorldView(c, null, {effectsEnabled:false});
+  view.update({width:10, height:10, owners:new Int32Array(100), types:new Int16Array(100), food:new Float32Array(100), blocks, colors:{}});
+  c.context.rectangles = 0; view.setZoom(4);
+  return c.context.rectangles;
+}
+const flatBlocks = new Uint8Array(100); flatBlocks[44] = 1; flatBlocks[45] = 2; flatBlocks[46] = 3;
+assert.strictEqual(flatTiles(flatBlocks) - flatTiles(new Uint8Array(100)), 3, '2D blocks are flat tiles when zoomed in');
+// The map follows the page theme: light pages get a white canvas and light ground.
+global.document.documentElement = {dataset: {theme: 'light'}};
+const lightView = new WorldView(canvas(), null, {effectsEnabled:false});
+lightView.update({width:2, height:1, owners:new Int32Array(2), types:new Int16Array(2), food:new Float32Array(2), biomes:new Uint8Array([1, 1]), colors:{}});
+assert.strictEqual(lightView.theme().bg, '#ffffff');
+assert.deepStrictEqual(Array.from(lightView.bufferContext.image.data.slice(0, 3)), CellWorldView.THEMES.light.ground[1]);
+global.document.documentElement = {dataset: {theme: 'dark'}};
+lightView.refreshTheme();
+assert.deepStrictEqual(Array.from(lightView.bufferContext.image.data.slice(0, 3)), CellWorldView.THEMES.dark.ground[1]);
+delete global.document.documentElement;
 iso.centerX = 6.5; iso.centerY = 3.5; iso.render();
 const g = iso.isoGeometry(), back = iso.isoScreenToWorld(g.ox + (6.5 - 3.5) * g.a, g.oy + (6.5 + 3.5) * g.b);
 assert(Math.abs(back.x - 6.5) < 1e-9 && Math.abs(back.y - 3.5) < 1e-9, 'iso pointer inverse');

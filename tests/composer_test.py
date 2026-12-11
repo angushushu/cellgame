@@ -23,7 +23,8 @@ def world_minimum_test():
 
 def main():
     world_minimum_test()
-    for name, config in PRESETS.items():
+    custom = {**PRESETS["spider"], "formation": "custom", "formation_shape": [[0, 0], [1, 0], [1, 1]], "budding": False}
+    for name, config in {**PRESETS, "custom": custom}.items():
         source = build_source(config)
         assert "CONFIG =" not in source and "def choose(cell):" in source
         scenario = WorldState(8, 8, seed=2)

@@ -9,15 +9,20 @@ given rules file and play. Used by the end-to-end test.
 
     python -m client.main [--config client.properties] [--server ws://localhost:8765]
                          [--name player1] [--rules species/grazer.py]
-                         [--http-port 8081] [--headless]
+                         [--http-port 8081] [--headless] [--open-browser]
 
 Settings come from the command line, then the --config file (client.properties,
 created with commented defaults if missing), then defaults.
+
+At start-up the client keeps trying the configured server for a while, so it
+can be launched together with (or just before) the server. --open-browser
+opens the species lab once the page is up; the Windows launchers pass it.
 """
 import argparse
 import asyncio
 import os
 import sys
+import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -70,6 +75,30 @@ async def headless_main(args):
         executor.close()
 
 
+STARTUP_RETRY_SECONDS = 90    # how long the first connection keeps retrying
+STARTUP_RETRY_INTERVAL = 2
+
+
+async def connect_at_startup(client: GameClient, state: ClientState, url: str, name: str) -> None:
+    """Connect to the configured server, retrying while it starts up.
+
+    Stops early once connected, or when the player connects or disconnects
+    from the page themselves."""
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + STARTUP_RETRY_SECONDS
+    while True:
+        try:
+            await client.connect_and_run(url, name)
+            return
+        except ValueError:
+            return                       # the player already connected from the page
+        except OSError:                  # refused, unreachable or timed out: the server may still be starting
+            if loop.time() >= deadline or state.server_url != url:
+                return
+            state.add_log(f"服务器还没准备好，{STARTUP_RETRY_INTERVAL} 秒后重试…")
+            await asyncio.sleep(STARTUP_RETRY_INTERVAL)
+
+
 def main():
     ap = argparse.ArgumentParser(description="CellGame client")
     ap.add_argument("--config", help="client.properties file (created with defaults if missing)")
@@ -78,6 +107,7 @@ def main():
     ap.add_argument("--rules")
     ap.add_argument("--http-port", type=int)
     ap.add_argument("--headless", action="store_true")
+    ap.add_argument("--open-browser", action="store_true", help="open the species lab in the default browser")
     ap.add_argument("--agent", nargs=argparse.REMAINDER,
                     help="local JSON-lines agent command (must be the last option; headless only)")
     args = ap.parse_args()
@@ -124,12 +154,14 @@ def main():
         state.loop = asyncio.get_running_loop()
         # auto-connect if a server URL was given explicitly
         if args.server:
-            task = asyncio.create_task(client.connect_and_run(args.server, args.name))
+            task = asyncio.create_task(connect_at_startup(client, state, args.server, args.name))
             task.add_done_callback(lambda result: result.exception() if not result.cancelled() else None)
         await asyncio.Future()
 
     console = ConsoleServer(state, executor, client, port=args.http_port)
     console.start()
+    if args.open_browser:
+        webbrowser.open(f"http://localhost:{args.http_port}/")
     try:
         asyncio.run(runner())
     finally:

@@ -85,7 +85,11 @@ def main():
         asset, ctype = get_static("/world-view.js")
         assert b"CellWorldView" in asset and "javascript" in ctype
         style, ctype = get_static("/ui.css")
-        assert b"--life" in style and ctype.startswith("text/css")
+        assert b"[data-theme=light]" in style and ctype.startswith("text/css")
+        theme, ctype = get_static("/theme.js")
+        assert b"cellgame:theme" in theme and "javascript" in ctype
+        models, ctype = get_static("/world-view-models.js")
+        assert b"Models" in models and "javascript" in ctype
         rejected = request("/api/service/apply", {"url": "http://localhost:9000/decide"},
                            headers={"Host": "localhost:8081", "Origin": "https://example.com"},
                            expected_status=403)

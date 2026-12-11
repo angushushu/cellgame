@@ -15,6 +15,7 @@ def resolve_tick(world, pending, world_rules=None):
     then run the ecology step. Returns the action counts."""
     counts = dict(EMPTY_COUNTS)
     world.last_rule_events = []
+    world.last_kills = {}
     if pending:
         intents = np.concatenate([v[0] for v in pending.values()])
         pids = np.concatenate([v[1] for v in pending.values()])

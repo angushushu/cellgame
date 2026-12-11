@@ -1,6 +1,6 @@
 # 五分钟编写一个物种自动机
 
-打开客户端，在“进阶模式 · 代码与本地模型”里将以下代码放入编辑器，先点“预览代码”，再点“启用代码”。也可以将它保存为 `my_species.py`，用 `client\start.bat --rules my_species.py` 启动。
+打开客户端，在物种实验室左侧面板的“编程 IDE”标签里将以下代码放入自定义代码编辑器，先点“预览代码”，再点“启用代码”。也可以将它保存为 `my_species.py`，用 `client\start.bat --rules my_species.py` 启动。
 
 ```python
 def decide_cell(cell):

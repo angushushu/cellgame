@@ -1,7 +1,8 @@
 """Server entry: start the sim process + asyncio network layer + HTTP
 spectator page. Usage:
     python -m server.main [--config server.properties] [--port 8765] [--http-port 8080]
-                          [--tick-ms 3000] [--world-preset NAME | --world-rules FILE] ...
+                          [--game-speed normal | --tick-ms 1000] [--world-size 256]
+                          [--world-preset NAME | --world-rules FILE] ...
 
 Settings come from the command line, then the --config file (Minecraft-style
 server.properties, created with commented defaults if missing), then defaults.
@@ -19,7 +20,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cellgame.server.net import GameServer
-from cellgame.server.settings import PRESETS, SERVER_OPTIONS, TITLE, resolve_server_settings
+from cellgame.server.settings import (GAME_MODES, PRESETS, SERVER_OPTIONS, SPAWN_MODES, SPEEDS, TITLE,
+                                      resolve_server_settings)
 from cellgame.server.sim_process import sim_loop
 from cellgame.server.world_rules import WorldRuleEngine
 from cellgame.shared.manifest import ManifestError, PERCEPTION_MODELS, METRICS, build_manifest
@@ -37,7 +39,7 @@ PRESET_FILES = {
 
 
 def resolve_manifest(world_rules_path, perception=None, radius=None, metric=None,
-                     spectator=None, support=None):
+                     spectator=None, support=None, size=None):
     """The world rule file's MANIFEST, then the host's overrides."""
     declared = WorldRuleEngine(world_rules_path).ns.get("MANIFEST", {})
     if not isinstance(declared, dict):
@@ -63,6 +65,8 @@ def resolve_manifest(world_rules_path, perception=None, radius=None, metric=None
         overrides["visibility"] = {**overrides.get("visibility", {}), "spectator": spectator}
     if support is not None:
         overrides["combat"] = {**overrides.get("combat", {}), "bonded_support_percent": support}
+    if size is not None:
+        overrides["world"] = {**overrides.get("world", {}), "width": size, "height": size}
     return build_manifest(overrides)
 
 
@@ -73,7 +77,7 @@ def world_rules_path(settings):
 def manifest_for(settings):
     return resolve_manifest(world_rules_path(settings), settings["perception"], settings["sense_radius"],
                             settings["perception_metric"], settings["spectator_map"],
-                            settings["bonded_support_percent"])
+                            settings["bonded_support_percent"], settings["world_size"])
 
 
 def build_parser():
@@ -85,7 +89,17 @@ def build_parser():
     ap.add_argument("--port", type=int)
     ap.add_argument("--http-port", type=int)
     ap.add_argument("--host")
-    ap.add_argument("--tick-ms", type=int)
+    ap.add_argument("--tick-ms", type=int, help="milliseconds per tick; overrides --game-speed")
+    ap.add_argument("--game-speed", choices=SPEEDS, help="slow 3000 ms / normal 1000 ms / fast 500 ms per tick")
+    ap.add_argument("--world-size", type=int, help="map side length in tiles (16-512)")
+    ap.add_argument("--spawn-mode", choices=SPAWN_MODES, help="where new species land")
+    ap.add_argument("--spawn-distance", type=int, help="near mode: tiles to the nearest species")
+    ap.add_argument("--spawn-x", type=int)
+    ap.add_argument("--spawn-y", type=int)
+    ap.add_argument("--spawn-radius", type=int, help="point mode: how far from the spawn point")
+    ap.add_argument("--leaderboard", choices=("on", "off"))
+    ap.add_argument("--game-mode", choices=GAME_MODES,
+                    help="mixed: species programs and live commands / auto: programs only / manual: commands only")
     ap.add_argument("--go-rules", choices=("on", "off"), help="围棋式四邻域与无气消亡")
     world_options = ap.add_mutually_exclusive_group()
     world_options.add_argument("--world-rules", help="path to a custom world rules file")
@@ -127,6 +141,8 @@ def load_settings(ap, args):
             print(f"[server] 使用设置文件 {path}", flush=True)
         base = path.parent
     settings = resolve_server_settings(args, props, base)
+    if settings["game_speed"] != "custom" and "tick-ms" in props and getattr(args, "tick_ms", None) is None:
+        print(f"[server] 设置文件里的 tick-ms 只在 game-speed=custom 时生效；当前速度 {settings['game_speed']}", flush=True)
     if settings["go_rules"] == "on":
         if settings["world_rules"] or settings["world_preset"] not in ("balanced", "go"):
             ap.error("旧设置 go-rules=on 只能与均衡预设一起使用；请改为 world-preset=go 或自定义规则文件")
@@ -137,6 +153,39 @@ def load_settings(ap, args):
     return settings
 
 
+PLAY_LIMITS = {"tick_ms": (100, 600000), "spawn_distance": (12, 512), "spawn_radius": (0, 256)}
+GAME_MODE_LABELS = {"mixed": "混合：物种程序 + 实时指挥", "auto": "自动：只有物种程序", "manual": "手动：只有实时指挥"}
+
+
+def check_play_settings(settings, manifest):
+    """Errors in speed and spawn settings that only the world size can reveal; None if valid."""
+    for key, (low, high) in PLAY_LIMITS.items():
+        if not low <= settings[key] <= high:
+            return f"{key.replace('_', '-')} 需要 {low}–{high}"
+    for key, side in (("spawn_x", manifest["world"]["width"]), ("spawn_y", manifest["world"]["height"])):
+        if settings[key] is not None and not 0 <= settings[key] < side:
+            return f"{key.replace('_', '-')} 需要在地图内：0–{side - 1}"
+    return None
+
+
+def spawn_point(settings, manifest):
+    """The point-mode spawn point; the map centre for an empty coordinate."""
+    width, height = manifest["world"]["width"], manifest["world"]["height"]
+    x = settings["spawn_x"] if settings["spawn_x"] is not None else width // 2
+    y = settings["spawn_y"] if settings["spawn_y"] is not None else height // 2
+    return x, y
+
+
+def describe_spawn(settings, manifest):
+    mode = settings["spawn_mode"]
+    if mode == "near":
+        return f"离最近的物种约 {settings['spawn_distance']} 格"
+    if mode == "point":
+        x, y = spawn_point(settings, manifest)
+        return f"出生点 ({x}, {y}) 附近 {settings['spawn_radius']} 格内"
+    return {"spread": "尽量远离其他物种", "random": "随机位置"}[mode]
+
+
 def describe(settings, manifest):
     rules = settings["world_rules"] or f"预设 {settings['world_preset']}"
     perception = manifest["perception"]
@@ -145,7 +194,11 @@ def describe(settings, manifest):
         f"  感知      {perception}",
         f"  观察页地图 {manifest['visibility']['spectator']}",
         f"  相连支援   {manifest['combat']['bonded_support_percent']}%",
-        f"  速度      每 {settings['tick_ms']} 毫秒一个时刻",
+        f"  地图      {manifest['world']['width']}×{manifest['world']['height']}",
+        f"  速度      {settings['game_speed']}：每 {settings['tick_ms']} 毫秒一个时刻",
+        f"  出生      {describe_spawn(settings, manifest)}",
+        f"  排行榜    {'开' if settings['leaderboard'] == 'on' else '关'}",
+        f"  游戏模式   {GAME_MODE_LABELS[settings['game_mode']]}",
         f"  地址      ws://{settings['host']}:{settings['port']}   观察页 http://localhost:{settings['http_port']}/",
     ])
 
@@ -165,6 +218,12 @@ def main():
         manifest = manifest_for(settings)
     except ManifestError as exc:
         ap.error(f"世界清单无效: {exc}")
+    if settings["leaderboard"] is None:
+        # Standings reveal every species' size, which a hidden map keeps secret.
+        settings["leaderboard"] = "on" if manifest["visibility"]["spectator"] == "full" else "off"
+    problem = check_play_settings(settings, manifest)
+    if problem:
+        ap.error(problem)
     if settings["seed"] is None:
         # A known seed would let players rebuild a private world's food map.
         private = manifest["visibility"]["spectator"] != "full"
@@ -193,6 +252,8 @@ def run_server(settings, manifest):
         "seed": settings["seed"],
         "record_path": settings["record"],
         "world_parameters": world_parameters,
+        "spawn": {"mode": settings["spawn_mode"], "distance": settings["spawn_distance"],
+                  "point": spawn_point(settings, manifest), "radius": settings["spawn_radius"]},
     }
     sim = ctx.Process(target=sim_loop, args=(cmd_queue, event_queue, config), daemon=True)
     sim.start()
@@ -207,6 +268,14 @@ def run_server(settings, manifest):
                             "world_rule": os.path.basename(rules_path),
                             "world_preset": preset, "world_parameters": world_parameters,
                             "perception": manifest["perception"],
+                            "game_speed": settings["game_speed"],
+                            "world_size": manifest["world"]["width"],
+                            "spawn": describe_spawn(settings, manifest),
+                            "spawn_settings": {"mode": settings["spawn_mode"], "distance": settings["spawn_distance"],
+                                               "radius": settings["spawn_radius"], "x": settings["spawn_x"],
+                                               "y": settings["spawn_y"]},
+                            "leaderboard": settings["leaderboard"] == "on",
+                            "game_mode": settings["game_mode"],
                         }, manifest=manifest)
 
     def shutdown(*_):

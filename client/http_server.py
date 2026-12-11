@@ -9,6 +9,8 @@ Serves console.html plus a small JSON API the page polls once a second:
   POST /api/connect          {url, name} -> connect to a game server
   POST /api/disconnect       -> close the game connection
   POST /api/preview          {source?, ticks?} -> run 32x32 preview
+  GET  /api/macros           macro words and the built-in macros
+  POST /api/select, /api/orders, /api/program, /api/macros/check   real-time command (orders.py)
 
 Page <-> backend is plain HTTP polling (1s). No second WebSocket: the
 page is local, polling is simpler and robust, and the tick is 3s anyway.
@@ -23,8 +25,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 
+from .macros import builtin_macros, vocabulary
+from .orders import COMMAND_ROUTES, command_route
 from .preview import run_preview_isolated
-from cellgame.species.composer import PRESETS, build_source, validate_config
+from cellgame.species.composer import FORMATIONS, PRESETS, build_source, validate_config
 from cellgame.shared.profiles import default_color, validate_profile
 from cellgame.shared.chat import validate_chat_text
 from cellgame.shared import WEB_ASSETS
@@ -33,7 +37,8 @@ from cellgame.shared import WEB_ASSETS
 from cellgame import __version__ as CLIENT_VERSION
 
 WORLD_RULE_KEYS = ("reproduce_min_energy", "reproduce_cost", "child_energy", "move_cost",
-                   "eat_gain", "attack_cost", "push_cost", "block_attack_cost", "metabolism_interval", "reproduce_enabled")
+                   "eat_gain", "bonded_eat_bonus", "attack_cost", "push_cost", "block_attack_cost", "metabolism_interval",
+                   "reproduce_enabled")
 
 
 class ConsoleServer:
@@ -74,6 +79,7 @@ class ConsoleServer:
             chat_messages = list(st.chat_messages)
             chat_session = st.chat_session
             chat_available = st.chat_available
+            leaderboard = st.leaderboard
             chat_pending = bool(st.chat_pending)
             chat_error = st.chat_error
             chat_last_result = st.chat_last_result
@@ -149,6 +155,7 @@ class ConsoleServer:
             # The server's economic rules; species settings cannot change them.
             "world_rules": {key: constraints[key] for key in WORLD_RULE_KEYS if key in constraints},
             "players": stats,
+            "leaderboard": leaderboard,
             "view_b64": view_b64,
             "owner_b64": owner_b64,
             "type_b64": type_b64, "bonds_b64": bonds_b64, "organism_b64": organism_b64,
@@ -165,6 +172,7 @@ class ConsoleServer:
             "controller_type": controller_type,
             "controller_endpoint": controller_endpoint,
             "composition_config": composition_config,
+            "command": st.orders.snapshot(),
         }
 
     def start(self):
@@ -227,13 +235,16 @@ class ConsoleServer:
                 elif self.path == "/api/protocol-schema":
                     from cellgame.shared.contract import protocol_schema
                     self._send(200, json.dumps(protocol_schema()), "application/schema+json")
+                elif self.path == "/api/macros":
+                    self._send(200, json.dumps({"vocabulary": vocabulary(), "builtin": builtin_macros()}))
                 elif self.path == "/api/state":
                     self._send(200, json.dumps(srv.state_payload()))
                 elif self.path == "/api/rules":
                     self._send(200, json.dumps(
                         {"source": srv.state.custom_rules_source or srv.state.rules_source}))
                 elif self.path == "/api/presets":
-                    self._send(200, json.dumps({"presets": PRESETS}))
+                    self._send(200, json.dumps({"presets": PRESETS, "formations": {
+                        name: sorted([list(cell) for cell in cells]) for name, cells in FORMATIONS.items()}}))
                 elif self.path.startswith("/api/species"):
                     from urllib.parse import urlparse, parse_qs
                     name = parse_qs(urlparse(self.path).query).get("name", ["grazer"])[0]
@@ -274,7 +285,12 @@ class ConsoleServer:
                 except (ValueError, UnicodeDecodeError) as exc:
                     self._send(400, json.dumps({"ok": False, "error": str(exc)}))
                     return
-                if self.path == "/api/rules":
+                if self.path in COMMAND_ROUTES:
+                    try:
+                        self._send(200, json.dumps({"ok": True, **command_route(self.path, body, srv.state.orders)}))
+                    except ValueError as exc:
+                        self._send(200, json.dumps({"ok": False, "error": str(exc)}))
+                elif self.path == "/api/rules":
                     source = body.get("source", "")
                     try:
                         srv.executor.load(source)
