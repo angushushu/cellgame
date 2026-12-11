@@ -5,6 +5,7 @@ rem Creates the venv on first run and installs dependencies if missing.
 rem Double-click this file, or run it from PowerShell / cmd.
 rem Settings live in client.properties next to this game (created on first run).
 rem Extra args override it, e.g. start.bat --http-port 9101 --server ws://192.168.1.5:8765
+rem The species lab opens in the default browser once the client is up.
 
 for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 set "VENV=%ROOT%\venv"
@@ -40,7 +41,7 @@ if errorlevel 1 (
 
 echo [start] starting client; settings file: %ROOT%\client.properties
 cd /d "%ROOT%"
-"%PY%" -m client.main --config "%ROOT%\client.properties" %*
+"%PY%" -m client.main --config "%ROOT%\client.properties" --open-browser %*
 echo.
 echo [start] client stopped.
 pause

@@ -22,12 +22,42 @@ from cellgame.shared.protocol import decode_msg, encode_msg
 from cellgame.shared.contract import PROTOCOL_VERSION, SUPPORTED_PROTOCOLS
 from cellgame.shared.profiles import default_color
 from cellgame.shared.tick_utils import apply_delta
+from .orders import OrderBook
 
 try:
     from websockets.asyncio.client import connect
 except ImportError:  # websockets < 13
     from websockets.client import connect
 
+
+
+LEADERBOARD_ROWS = 50
+LEADERBOARD_NUMBERS = ("rank", "player_id", "cells", "peak", "kills", "alive_ticks")
+
+
+MODE_LOG = {"mixed": "混合模式：物种程序和实时指挥都可用", "auto": "自动模式：只由物种程序控制",
+            "manual": "手动模式：物种程序不运行，用右键圈选下令"}
+
+
+def read_leaderboard(payload):
+    """A checked copy of a server 'leaderboard' message, or None if malformed."""
+    entries, records = payload.get("entries"), payload.get("records")
+    if not isinstance(entries, list) or not isinstance(records, dict) or type(payload.get("tick")) is not int:
+        return None
+    rows = []
+    for entry in entries[:LEADERBOARD_ROWS]:
+        if (not isinstance(entry, dict) or not isinstance(entry.get("name"), str)
+                or any(type(entry.get(key)) is not int for key in LEADERBOARD_NUMBERS)):
+            return None
+        rows.append({**{key: entry[key] for key in LEADERBOARD_NUMBERS}, "name": entry["name"][:40],
+                     "color": entry.get("color") if isinstance(entry.get("color"), str) else None,
+                     "extinct": entry.get("extinct") is True})
+    best = {}
+    for key in ("peak", "kills", "alive_ticks"):
+        record = records.get(key)
+        ok = isinstance(record, dict) and isinstance(record.get("name"), str) and type(record.get("value")) is int
+        best[key] = {"name": record["name"][:40], "value": record["value"]} if ok else None
+    return {"tick": payload["tick"], "entries": rows, "records": best}
 
 
 class ClientState:
@@ -52,6 +82,7 @@ class ClientState:
         self.tick = 0
         self.world = None          # WorldArrays mirror
         self.players = {}          # pid -> {"name": ..., "color": ...}
+        self.leaderboard = None    # latest server standings, None when the server has none
         self.log = []              # (tick, text)
         self.rules_source = ""
         self.custom_rules_source = ""
@@ -65,6 +96,7 @@ class ClientState:
         self.last_exec_ms = None
         self.last_exec_error = None
         self.organism_stats = {}
+        self.orders = OrderBook()   # selection and real-time orders
         self.visual_events = []
         self.visual_seq = 0
         self.chat_messages = []
@@ -165,12 +197,16 @@ class GameClient:
                 st.known = None
                 st.seen = None
                 st.previous_cells = None
-                st.chat_available = payload.get("features", {}).get("chat") is True
+                features = payload.get("features") if isinstance(payload.get("features"), dict) else {}
+                st.chat_available = features.get("chat") is True
+                st.leaderboard = None
                 st.chat_messages = []
                 st.chat_session += 1
                 st.chat_pending = None
                 st.chat_error = None
                 st.chat_last_result = None
+                st.orders.reset()
+                st.orders.set_mode(features.get("game_mode"))
                 st.player_name = payload.get("player_name", st.player_name)
                 st.player_color = payload.get("player_color", default_color(st.player_id))
                 st.players = {
@@ -178,7 +214,7 @@ class GameClient:
                     for p in payload.get("players", [])
                 }
                 st.players.setdefault(st.player_id, {"name": st.player_name, "color": st.player_color})
-            st.add_log(f"加入成功，玩家 id={payload['player_id']}")
+            st.add_log(f"加入成功，玩家 id={payload['player_id']}，{MODE_LOG[st.orders.mode]}")
         elif mtype == "world_snapshot":
             arrays = {k: v for k, v in payload["arrays"].items()}
             import numpy as np
@@ -215,6 +251,11 @@ class GameClient:
                         st.visual_seq += 1
                         st.visual_events.append({"seq": st.visual_seq, "events": events[:256]})
                         st.visual_events = st.visual_events[-8:]
+        elif mtype == "leaderboard":
+            board = read_leaderboard(payload)
+            if board is not None:
+                with st.lock:
+                    st.leaderboard = board
         elif mtype in ("chat_history", "chat_message"):
             messages = payload.get("messages", []) if mtype == "chat_history" else [payload]
             if isinstance(messages, list):
@@ -336,12 +377,17 @@ class GameClient:
             st.last_sense_tick = batch["tick"]
             st.last_sense_cells = n
             st.constraints = dict(batch.get("constraints") or {})
-        if not self.executor.ns:
-            # no rules loaded yet: answer with empty intentions so the
-            # server does not count this as a timeout (heartbeat)
+        manual = not self.executor.ns or st.orders.paused
+        if manual:
+            # No program (or paused): an empty answer still counts as a heartbeat,
+            # and the order book adds orders plus the eating reflex below.
             intentions = np.empty((0,), dtype=INTENTION_DTYPE)
         else:
             intentions = await self.executor.run(batch)
+        try:
+            intentions = await asyncio.to_thread(st.orders.apply, batch, intentions, manual)
+        except Exception as exc:  # noqa: BLE001 - a broken order must not stop the species
+            st.add_log(f"指令执行出错，本刻按程序行动：{exc}")
         with st.lock:
             st.last_exec_ms = self.executor.last_duration_ms
             st.last_exec_error = self.executor.last_error

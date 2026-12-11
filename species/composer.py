@@ -13,13 +13,17 @@ DEFAULT = {
     "eat_below": 20, "reproduce_at": 13, "move_above": 4, "move_style": "food",
     "bond_newborn": False, "bond_neighbors": False, "release_bonds": False, "share_energy": False,
     "share_below": 6, "share_amount": 3, "group_move": False,
-    "formation": "free", "collective": False,
+    "formation": "free", "formation_shape": [], "budding": True, "collective": False,
 }
+COOPERATION_KEYS = ("bond_newborn", "bond_neighbors", "release_bonds", "share_energy", "share_below",
+                    "share_amount", "group_move", "formation", "formation_shape", "budding", "collective")
+SHAPE_REACH = 2          # custom shapes live in a 5x5 grid around (0, 0)
+MAX_SHAPE_CELLS = 25
 PRESETS = {
     "balanced": DEFAULT,
     "forager": {**DEFAULT, "reproduce_at": 16, "move_style": "food"},
     "hunter": {**DEFAULT, "enabled": {"eat": True, "reproduce": True, "attack": True, "defend": False, "move": True},
-               "order": ["attack", "eat", "reproduce", "defend", "move"], "move_style": "wander"},
+               "order": ["attack", "eat", "reproduce", "defend", "move"], "move_style": "food"},
     "guardian": {**DEFAULT, "enabled": {"eat": True, "reproduce": True, "attack": False, "defend": True, "move": False},
                  "order": ["defend", "eat", "reproduce", "attack", "move"]},
 }
@@ -37,35 +41,61 @@ PRESETS.update({
 })
 
 
+def shape_cells(shape):
+    """The offsets of a formation: a preset name, or a custom list of [dx, dy]."""
+    return FORMATIONS[shape] if isinstance(shape, str) else {(int(dx), int(dy)) for dx, dy in shape}
+
+
+def formation_bud(entity, threshold):
+    """A formation that cannot grow starts a new one: an unbonded birth next to it."""
+    for cell in sorted(entity.cells, key=lambda c: (-c.energy, c.y, c.x)):
+        if cell.energy < threshold:
+            continue
+        for dx, dy in cell.empty_neighbors():
+            p = cell.sense(dx, dy)
+            if p is None or p.block in (None, 0):
+                return (cell.x, cell.y), (dx, dy)
+    return None
+
+
 def formation_birth(entity, shape, threshold):
-    """One legal candidate per component; templates may translate but not teleport."""
-    pattern = FORMATIONS[shape]
+    """Connected births that grow a component toward its shape, all at once:
+    every open slot next to a parent with enough energy, one birth per parent
+    and per slot. Templates may translate but not teleport. Returns a list of
+    ((x, y), (dx, dy)); empty once the shape is complete or nothing can grow."""
+    pattern = shape_cells(shape)
     positions = {(c.x, c.y) for c in entity.cells}
     if len(positions) >= len(pattern):
-        return None
+        return []
     anchors = sorted({(c.x-dx, c.y-dy) for c in entity.cells for dx,dy in pattern})
     for ax, ay in anchors:
         targets = {(ax+dx, ay+dy) for dx,dy in pattern}
         if not positions <= targets:
             continue
+        births, claimed = [], set()
         for cell in sorted(entity.cells, key=lambda c:(c.y,c.x)):
             if cell.energy < threshold:
                 continue
             for dx,dy in cell.empty_neighbors():
                 p = cell.sense(dx, dy)
-                if (cell.x+dx,cell.y+dy) in targets and (p is None or p.block in (None, 0)):
-                    return (cell.x,cell.y), (dx,dy)
-    return None
+                slot = (cell.x+dx, cell.y+dy)
+                if slot in targets and slot not in claimed and (p is None or p.block in (None, 0)):
+                    births.append(((cell.x,cell.y), (dx,dy)))
+                    claimed.add(slot)
+                    break
+        if births:
+            return births
+    return []
 
 
 def validate_config(config):
     if not isinstance(config, dict):
         raise ValueError("配置必须是一个对象")
     # Older saved configurations did not include cooperation options.
-    config = {**{k: DEFAULT[k] for k in ("bond_newborn", "bond_neighbors", "release_bonds", "share_energy", "share_below", "share_amount", "group_move", "formation", "collective")}, **config}
+    config = {**{k: copy.deepcopy(DEFAULT[k]) for k in COOPERATION_KEYS}, **config}
     if set(config) != set(DEFAULT):
         raise ValueError("配置字段不完整或包含未知字段")
-    if any(type(config[k]) is not bool for k in ("bond_newborn", "bond_neighbors", "release_bonds", "share_energy", "group_move")):
+    if any(type(config[k]) is not bool for k in ("bond_newborn", "bond_neighbors", "release_bonds", "share_energy", "group_move", "budding")):
         raise ValueError("细胞协作开关格式不正确")
     if type(config["share_below"]) is not int or not 2 <= config["share_below"] <= 30:
         raise ValueError("分享能量阈值需为 2–30")
@@ -73,8 +103,9 @@ def validate_config(config):
         raise ValueError("分享能量数量需为 1–20")
     if config["release_bonds"] and (config["bond_newborn"] or config["bond_neighbors"]):
         raise ValueError("断开已有连接时，请先关闭自动连接")
-    if config["formation"] not in ("free", *FORMATIONS) or type(config["collective"]) is not bool:
+    if config["formation"] not in ("free", "custom", *FORMATIONS) or type(config["collective"]) is not bool:
         raise ValueError("未知形态或群体模式")
+    config["formation_shape"] = validate_shape(config["formation_shape"], config["formation"] == "custom")
     if config["formation"] != "free" and config["release_bonds"]:
         raise ValueError("形态生长时不能同时断开连接")
     enabled = config["enabled"]
@@ -92,6 +123,31 @@ def validate_config(config):
     return copy.deepcopy(config)
 
 
+def validate_shape(shape, required):
+    """A custom shape: distinct [dx, dy] in the 5x5 grid, containing (0, 0), all
+    cells connected (8 neighbours). Returned sorted, as lists."""
+    if not isinstance(shape, list) or len(shape) > MAX_SHAPE_CELLS or any(
+            not isinstance(p, (list, tuple)) or len(p) != 2 or any(type(v) is not int or abs(v) > SHAPE_REACH for v in p)
+            for p in shape):
+        raise ValueError("自定义形态需要 5×5 格子里的坐标")
+    cells = {tuple(p) for p in shape}
+    if not required:
+        return sorted([list(p) for p in cells])
+    if len(cells) != len(shape) or (0, 0) not in cells or len(cells) < 2:
+        raise ValueError("自定义形态至少要 2 格，并包含中心格")
+    reached, frontier = {(0, 0)}, [(0, 0)]
+    while frontier:
+        x, y = frontier.pop()
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                if (x + dx, y + dy) in cells and (x + dx, y + dy) not in reached:
+                    reached.add((x + dx, y + dy))
+                    frontier.append((x + dx, y + dy))
+    if reached != cells:
+        raise ValueError("自定义形态的格子必须连在一起")
+    return sorted([list(p) for p in cells])
+
+
 def build_source(config):
     """Export readable, editable Python with the same behavior as the composer."""
     config = validate_config(config)
@@ -101,14 +157,16 @@ def build_source(config):
         "bond_newborn": "新生细胞与父细胞连接", "bond_neighbors": "连接相邻的己方细胞",
         "release_bonds": "断开现有连接", "share_energy": "向相连细胞分享能量",
         "share_below": "邻居低于此能量时分享", "share_amount": "每次最多分享的能量",
-        "group_move": "连接细胞整体移动", "formation": "生长形态：free、spider 或 cross",
+        "group_move": "连接细胞整体移动", "formation": "生长形态：free、spider、cross 或 custom",
+        "formation_shape": "custom 形态的格子（相对中心的 [dx, dy]）",
+        "budding": "形态长不下去时（已长成或被挡住），在旁边分出一个新个体",
         "collective": "共享食物方向线索",
     }
     lines = ["# 由行为组合生成；修改参数或下面的决策逻辑后，点击‘启用代码’。",
              "# 所有动作的结果和代价仍由服务器裁决。",
              "import numpy as np", "from cellgame.shared.models import Action",
              "from cellgame.species.units import make_entities",
-             "from cellgame.species.composer import formation_birth", ""]
+             "from cellgame.species.composer import formation_birth, formation_bud", ""]
     for key, label in labels.items():
         lines.append(f"{key.upper()} = {config[key]!r}  # {label}")
     lines.append(f"BEHAVIOR_ORDER = {tuple(config['order'])!r}  # 按顺序尝试")
@@ -119,7 +177,7 @@ def build_source(config):
     body = body.replace('reproduce_threshold(config, constraints)', 'max(REPRODUCE_AT, constraints.get("reproduce_min_energy", 10), constraints.get("reproduce_cost", 8))')
     for key in labels:
         body = body.replace(f'config["{key}"]', key.upper())
-        for default in ("False", '"free"'):
+        for default in ("False", '"free"', "True"):
             body = body.replace(f'config.get("{key}", {default})', key.upper())
     body = body.replace('config["order"]', 'BEHAVIOR_ORDER')
     body = body.replace('if not config["enabled"][behavior]:',
@@ -140,10 +198,17 @@ def decide_with_config(config, cells, neighborhood, env, constraints, tick, obse
     growth = {}
     formation = config.get("formation", "free")
     if formation != "free":
+        shape = config["formation_shape"] if formation == "custom" else formation
         for entity in entities:
-            candidate = formation_birth(entity, formation, reproduce_at)
-            if candidate:
-                growth[candidate[0]] = candidate[1]
+            births = formation_birth(entity, shape, reproduce_at)
+            for parent, direction in births:
+                growth[parent] = (direction, True)
+            if births:
+                continue
+            if config.get("budding", True):
+                bud = formation_bud(entity, reproduce_at)
+                if bud:
+                    growth[bud[0]] = (bud[1], False)
     # A simple shared cue: every member sees the direction of the strongest local food signal.
     cue = None
     if config.get("collective", False):
@@ -190,9 +255,9 @@ def decide_with_config(config, cells, neighborhood, env, constraints, tick, obse
                 return cell.eat()
             if behavior == "reproduce" and cell.energy >= reproduce_at and birth_spaces and constraints.get("reproduce_enabled", True):
                 if formation != "free":
-                    direction = growth.get((cell.x, cell.y))
+                    direction, bonded = growth.get((cell.x, cell.y), (None, True))
                     if direction is not None and direction in birth_spaces:
-                        return cell.reproduce(direction, bond=True)
+                        return cell.reproduce(direction, bond=bonded)
                 else:
                     return cell.reproduce(birth_spaces[(tick + cell.x * 7 + cell.y * 13) % len(birth_spaces)], bond=config.get("bond_newborn", False))
             if behavior == "attack" and cell.energy >= 3:

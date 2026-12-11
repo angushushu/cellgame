@@ -47,12 +47,12 @@ The **server owns the world** and validates every proposed action. Player rules 
 
 ### Windows: start from source
 
-From the project directory, double-click **`Start-Server.bat`** and then **`Start-Client.bat`**. The startup scripts use `server.properties` and `client.properties` respectively. The scripts under `server/` and `client/` can also start the applications from source.
+To play alone, double-click **`Start-Game.bat`**: it starts the server in its own window, then the client, and opens the species lab in your browser. For multiplayer, the host double-clicks **`Start-Server.bat`** and every player **`Start-Client.bat`**, in any order: the client keeps trying the configured server until it is up. The startup scripts use `server.properties` and `client.properties` respectively. The scripts under `server/` and `client/` can also start the applications from source.
 
 Open:
 
-- **Player console:** [localhost:8081](http://localhost:8081/)
-- **Server dashboard:** [localhost:8080](http://localhost:8080/)
+- **Species lab (players):** [localhost:8081](http://localhost:8081/)
+- **World observatory (hosts):** [localhost:8080](http://localhost:8080/)
 
 On first use, the startup scripts may create a virtual environment and install dependencies. To join another host, enter its WebSocket address in the player console.
 
@@ -115,6 +115,16 @@ Hosts can select a preset in `server.properties` or start the server with comman
 
 ```properties
 world-preset=go
+```
+
+Hosts also choose how a match plays ([gameplay settings](../docs/GAMEPLAY_zh.md)):
+
+```properties
+world-size=384        # map side in tiles, 16-512; empty keeps the preset's size
+game-speed=normal     # slow 3 s, normal 1 s, fast 0.5 s per tick; custom uses tick-ms
+spawn-mode=near       # near / spread / random / point (spawn-distance, spawn-x, spawn-y, spawn-radius)
+leaderboard=on        # standings for players and the observatory; empty = on unless the map is hidden
+bonded-eat-bonus=2    # extra energy when a connected cell eats
 ```
 
 The `go` preset uses orthogonal connections and a simultaneous, tick-based liberty rule; it is **not** a complete implementation of standard Go. Other presets include `balanced`, `lush`, `challenging`, and `deep-dive`. Custom Python rules can be selected with `world-rules=path/to/rules.py` or the `--world-rules` option. Command-line options take precedence over configuration files when using the packaged entry point.

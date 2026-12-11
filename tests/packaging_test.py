@@ -88,7 +88,8 @@ def main():
             assert sent.get('ok'), sent
             wait_json('http://127.0.0.1:18967/api/state', lambda s: any(m.get('text') == 'packaging test' for m in s.get('chat_messages', [])))
             assert b'WorldView' in request('http://127.0.0.1:18967/world-view.js')
-            assert b'--life' in request('http://127.0.0.1:18967/ui.css')
+            assert b'[data-theme=light]' in request('http://127.0.0.1:18967/ui.css')
+            assert b'cellgame:theme' in request('http://127.0.0.1:18967/theme.js')
             assert 'decide_cell' in json.loads(request('http://127.0.0.1:18967/api/species?name=cooperative'))['source']
             result = json.loads(request('http://127.0.0.1:18967/api/preview', {'ticks': 5}))
             assert result.get('ok'), result

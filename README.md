@@ -27,7 +27,7 @@ Create a species and watch it live alongside others in a shared world. Cells can
 
 ## Quick start
 
-Requires Python **3.10+**. On Windows, run `Start-Server.bat`, then `Start-Client.bat`. Open the [species lab](http://localhost:8081/) (players) or the [world observatory](http://localhost:8080/) (hosts). To join another host, enter its WebSocket address under "连接与资料" in the species lab.
+Requires Python **3.10+**. On Windows, double-click `Start-Game.bat` to play alone: it starts the server and the client and opens the [species lab](http://localhost:8081/) in your browser. For multiplayer, the host runs `Start-Server.bat` ([world observatory](http://localhost:8080/)) and every player runs `Start-Client.bat`. To join another host, enter its WebSocket address under "连接与资料" in the species lab.
 
 <details>
 <summary>Manual setup</summary>
@@ -51,6 +51,7 @@ On macOS/Linux, use `venv/bin/python`. See the [full overview](docs/overview_en.
 | :--- | :--- |
 | Species and local agents | [Programming guide](docs/automaton_zh.md) · [HTTP agent example](examples/local_agent_service.py) |
 | Cell, Entity and Unity | [Multiscale interfaces](docs/MULTISCALE.md) |
+| Hosting and gameplay | [Map size, speed, spawning, leaderboard and connected forms](docs/GAMEPLAY_zh.md) · [Real-time command: lasso, flowchart macros and game modes](docs/COMMAND_zh.md) · [Interface](docs/UI_zh.md) |
 | Worlds and perception | [World rules](docs/world_rules_zh.md) · [Perception](docs/WORLD_MANIFEST_zh.md) · [Blocks](docs/BLOCKS_zh.md) · [Wildlife and 2.5D view](docs/WILDLIFE_zh.md) · [UI design](docs/UI_zh.md) |
 | Integrations | [Core standard](docs/CORE_STANDARD_zh.md) · [Core review](docs/CORE_REVIEW_zh.md) |
 | More | [Full overview](docs/overview_en.md) · [Examples](examples/) · [Tests](tests/) |

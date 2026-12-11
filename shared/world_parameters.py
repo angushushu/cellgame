@@ -8,6 +8,9 @@ DEFAULTS = {
     "reproduce_min_energy": REPRODUCE_MIN_ENERGY, "child_energy": REPRODUCE_CHILD_ENERGY,
     "eat_gain": EAT_MAX_GAIN, "attack_reward_percent": 50,
     "armor_defense_bonus": ARMOR_DEFENSE_BONUS, "armor_move_surcharge": ARMOR_MOVE_SURCHARGE,
+    # Extra energy when a connected cell (one with a bond) eats; not taken from the food.
+    # 2 puts the connected lab presets level with free growth (docs/GAMEPLAY_zh.md).
+    "bonded_eat_bonus": 2,
 }
 BOUNDS = {key: (0, 100) for key in DEFAULTS}
 BOUNDS["child_energy"] = (1, 100)

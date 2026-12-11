@@ -28,6 +28,7 @@ from cellgame.shared.profiles import default_color, validate_profile
 from cellgame.shared.protocol import array_to_b64, decode_msg, encode_msg, integer_rows
 from cellgame.shared.contract import PROTOCOL_VERSION, CONTRACT_VERSION, MAX_SILENT_TICKS, describe_contract, protocol_schema, negotiate_protocol
 from cellgame.shared.tick_utils import apply_delta
+from .leaderboard import Leaderboard
 
 try:
     from websockets.asyncio.server import serve
@@ -73,6 +74,7 @@ class GameServer:
                        "change": 0, "state": 0, "die": 0, "ecology_deaths": 0}
         self.latest_summary = {}
         self.organism_stats = {}
+        self.leaderboard = Leaderboard(enabled=self.world_config.get("leaderboard", True))
         self.log_lines = []
         self.loop = None
 
@@ -183,7 +185,8 @@ class GameServer:
                         intention_window_ms=self.world_config.get("deadline_ms", int(self.world_config.get("tick_ms", 3000) * 5 / 6)),
                         max_silent_ticks=MAX_SILENT_TICKS,
                         ruleset_summary="demo v0.2", player_name=name,
-                        player_color=color, features={"chat": True},
+                        player_color=color, features={"chat": True, "leaderboard": self.leaderboard.enabled,
+                                                       "game_mode": self.world_config.get("game_mode", "mixed")},
                         protocol_version=selected_protocol, contract_version=CONTRACT_VERSION,
                         interfaces=describe_contract()["interfaces"],
                         intention_format=1 if self.legacy else 2,
@@ -362,6 +365,18 @@ class GameServer:
         if peers:
             await asyncio.gather(*(send_one(ws) for ws in peers))
 
+    def leaderboard_payload(self):
+        if not self.leaderboard.enabled:
+            return None
+        return self.leaderboard.payload({pid: {"name": info["name"], "color": info.get("color", default_color(pid))}
+                                         for pid, info in list(self.players.items())})
+
+    async def publish_leaderboard(self, tick, kills):
+        cells = self.latest_summary.get("cells_per_player", {})
+        names = {pid: info["name"] for pid, info in list(self.players.items())}
+        self.leaderboard.update(tick, cells, kills, names)
+        await self.broadcast(encode_msg("leaderboard", **self.leaderboard_payload()))
+
     # -- sim event pump -------------------------------------------------------
     async def sim_event_pump(self):
         loop = asyncio.get_running_loop()
@@ -392,10 +407,12 @@ class GameServer:
                 info = self.players.get(pid)
                 color = (info["color"] if info else (extra[0] if extra else default_color(pid)))
                 name = info["name"] if info else name
+                self.leaderboard.join(pid)
                 await self.broadcast(encode_msg(
                     "player_joined", player_id=pid, species_name=name, color=color))
             elif kind == "player_died":
                 _, pid, reason = event
+                self.leaderboard.leave(pid)
                 await self.broadcast(encode_msg(
                     "player_left", player_id=pid, reason=reason))
                 self.log(f"player {pid} died ({reason})")
@@ -406,6 +423,8 @@ class GameServer:
                     for k, v in event[3].items():
                         if k in self.totals:
                             self.totals[k] += int(v)
+                if self.leaderboard.enabled and len(event) > 4:
+                    await self.publish_leaderboard(event[1], event[4])
             elif kind == "log":
                 self.log(event[1])
 
@@ -505,6 +524,7 @@ class GameServer:
                         "game_port": server.port,
                         "http_port": server.http_port,
                         "settings": server.public_settings(),
+                        "leaderboard": server.leaderboard_payload(),
                         "world_ready": server.world is not None,
                         "sim_alive": server.sim_proc.is_alive() if server.sim_proc is not None else True,
                         "log": server.log_lines[-40:],

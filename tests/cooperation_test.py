@@ -22,6 +22,24 @@ def perform(world, rows, player_ids=None):
     return accepted
 
 
+def bonded_eating():
+    """A connected cell digests better: eat_gain from the food plus bonded_eat_bonus energy."""
+    world = WorldState(8, 8, seed=1)
+    a = world.arrays
+    for x in (2, 3, 6):
+        a.owner[2, x] = a.species[2, x] = 1
+        a.energy[2, x] = 10
+        a.env_food[2, x] = 20
+    a.bonds[2, 2] |= 1 << 4                   # (2,2) -> (3,2), east
+    a.bonds[2, 3] |= 1 << 3                   # (3,2) -> (2,2), west
+    bonus, gain = world.constraints['bonded_eat_bonus'], world.constraints['eat_gain']
+    assert bonus == 2
+    perform(world, [[x, 2, x, 2, Action.EAT, 0, 0] for x in (2, 3, 6)])
+    assert a.energy[2, 2] == a.energy[2, 3] == 10 + gain + bonus, a.energy[2]
+    assert a.energy[2, 6] == 10 + gain, 'an unconnected cell gets no bonus'
+    assert a.env_food[2, 2] == a.env_food[2, 6] == 20 - gain, 'the bonus is not taken from the food'
+
+
 def main():
     world = WorldState(8, 8, seed=1)
     a = world.arrays
@@ -41,7 +59,8 @@ def main():
     previous = int(a.energy[3,3]), int(a.energy[3,4])
     accepted = perform(world, [[3,3,4,3,Action.TRANSFER,0,3], [4,3,4,3,Action.EAT,0,0]])
     assert len(accepted) == 2 and int(a.energy[3,3]) == previous[0]-3
-    assert int(a.energy[3,4]) == previous[1]+7
+    received = 3 + 4 + world.constraints['bonded_eat_bonus']   # share + food + connected-eating bonus
+    assert int(a.energy[3,4]) == previous[1]+received
     # Opponents and unconnected cells cannot receive energy or bonds.
     assert len(perform(world, [[4,3,5,3,Action.BOND,0,0]])) == 0
     assert len(perform(world, [[4,3,5,3,Action.TRANSFER,0,3]])) == 0
@@ -50,7 +69,7 @@ def main():
     assert not a.bonds[3,3] and not a.bonds[3,4]
     assert len(perform(world, [[3,3,4,3,Action.TRANSFER,0,1]])) == 0
     # A well-formed unconnected transfer has no effect.
-    assert int(a.energy[3,4]) == previous[1]+7
+    assert int(a.energy[3,4]) == previous[1]+received
     assert len(perform(world, [[3,3,4,3,Action.BOND,0,0]])) == 1
     # Death cleans both ends and propagates the updated bond field.
     assert len(perform(world, [[4,3,4,3,Action.DIE,0,0]])) == 1
@@ -92,6 +111,7 @@ def main():
         pass
     else:
         raise AssertionError('conflicting connection options accepted')
+    bonded_eating()
     print('COOPERATION TEST PASSED')
 
 if __name__ == '__main__':

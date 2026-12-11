@@ -2,18 +2,46 @@
  *
  * Two drawing modes:
  * - pixel mode (zoomed out, < VECTOR_MIN screen pixels per tile): one pixel per tile;
- * - droplet mode: each cell is a round droplet, and bonded cells are joined by
- *   thick rounded bridges, so a bonded entity reads as one liquid body.
- * The world itself stays a 2D grid; shapes are visual only.
- * setMode('2.5d') switches to the isometric voxel view in world_view_25d.js
- * (with world_view_pixels.js), when those scripts are loaded; it reuses the
- * data, effects and controls here.
+ * - droplet mode: each cell is a flat round disc, and bonded cells are joined
+ *   by rounded bridges, so a bonded entity reads as one body.
+ * The style is flat and geometric: plain colour fills, no textures or gloss.
+ * Colours around the world (background, fog, grid, outlines) follow the page
+ * theme, <html data-theme="dark|light">; a 'cellgame:theme' window event
+ * repaints the map. The world itself stays a 2D grid; shapes are visual only.
+ * setMode('2.5d') switches to the isometric view in world_view_25d.js (with
+ * world_view_models.js), when those scripts are loaded; it reuses the data,
+ * effects and controls here.
  */
 (function (root) {
   'use strict';
-  const BIOME_GROUND = {1:[32,55,34],2:[18,62,38],3:[70,57,31],4:[40,58,67]};
-  const BLOCK_COLORS = {1:[151,100,55], 2:[135,145,150], 3:[220,193,115]};
-  const FAUNA_COLORS = {1:[238,228,205], 2:[176,120,72], 3:[104,108,124]};   // rabbit, deer, wolf
+  /* Map colours per UI theme. Terrain keeps its hue in both themes; the canvas
+     around it, fog, grid and outlines follow the theme. fade = [r, g, b, t]:
+     remembered tiles are mixed by t towards that colour. */
+  const THEMES = {
+    dark: {bg: '#000000', unseen: [8, 8, 8], empty: [20, 20, 20], fade: [0, 0, 0, .58],
+           ground: {1: [34, 46, 35], 2: [24, 40, 31], 3: [52, 46, 35], 4: [40, 46, 52]},
+           grid: 'rgba(255,255,255,.05)', ink: 'rgba(255,255,255,.9)', membrane: 'rgba(255,255,255,.32)', boundary: '#ffffff',
+           iso: {bg: '#000000', unseen: [26, 26, 28], fog: [0, 0, 0], slab: [46, 46, 50], shadow: 'rgba(0,0,0,.18)'}},
+    light: {bg: '#ffffff', unseen: [246, 246, 246], empty: [236, 236, 236], fade: [255, 255, 255, .6],
+            ground: {1: [222, 232, 214], 2: [204, 220, 206], 3: [238, 229, 208], 4: [230, 235, 239]},
+            grid: 'rgba(0,0,0,.05)', ink: 'rgba(0,0,0,.78)', membrane: 'rgba(0,0,0,.2)', boundary: '#111111',
+            iso: {bg: '#ffffff', unseen: [234, 234, 236], fog: [255, 255, 255], slab: [208, 208, 212], shadow: 'rgba(0,0,0,.1)'}},
+  };
+  const FOOD_COLORS = {plant: [86, 168, 106], berry: [214, 98, 140]};
+  const MATERIAL_COLORS = {2: [234, 98, 46], 3: [150, 112, 178]};                     // lava, thorns
+  const BLOCK_COLORS = {1: [150, 112, 80], 2: [142, 148, 156], 3: [216, 196, 148]};   // wood, stone, sand
+  const FAUNA_COLORS = {1: [216, 202, 178], 2: [178, 128, 88], 3: [112, 118, 134]};   // rabbit, deer, wolf
+  function themeName() {
+    const el = root.document && root.document.documentElement;
+    return el && el.dataset && el.dataset.theme === 'light' ? 'light' : 'dark';
+  }
+  const rgb = c => 'rgb(' + c[0] + ',' + c[1] + ',' + c[2] + ')';
+  const mix = (c, d, t) => [0, 1, 2].map(k => Math.round(c[k] + (d[k] - c[k]) * t));
+  const faded = (c, t) => [0, 1, 2].map(k => Math.round(c[k] + (t.fade[k] - c[k]) * t.fade[3]));
+  function roundRect(ctx, x, y, w, h, r) {
+    if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(x, y, w, h, r); ctx.fill(); }
+    else ctx.fillRect(x, y, w, h);
+  }
   const MODES = ['2d', '2.5d'];
   const PALETTE = ['#F4B66A','#B692F6','#67C9EA','#EF87A7','#F2DE82','#9DAEF5','#E9936C','#8CD6C0'];
   const VECTOR_MIN = 3;          // screen pixels per tile before droplets are drawn
@@ -41,32 +69,18 @@
     const [r, g, b] = fromHex(hex), t = amount < 0 ? 0 : 255, p = Math.abs(amount);
     return 'rgb(' + [r, g, b].map(c => Math.round(c + (t - c) * p)).join(',') + ')';
   }
-  /* A wild animal seen from above: body, head and a kind-specific mark. */
+  /* A wild animal seen from above: a flat body and head with a hairline edge. */
   function drawAnimal(ctx, kind, px, py, s) {
     const color = FAUNA_COLORS[kind];
     if (!color) return;
     const body = kind === 1 ? .2 : kind === 2 ? .3 : .27, head = body * .55;
-    ctx.fillStyle = 'rgb(' + color.join(',') + ')';
+    ctx.fillStyle = rgb(color);
+    ctx.strokeStyle = rgb(color.map(c => Math.round(c * .62)));
+    ctx.lineWidth = Math.max(1, s * .035);
     ctx.beginPath(); ctx.ellipse(px - s * .05, py + s * .04, s * body, s * body * .72, 0, 0, Math.PI * 2); ctx.fill();
+    if (s >= 6) ctx.stroke();
     ctx.beginPath(); ctx.arc(px + s * body * .95, py - s * body * .35, s * head, 0, Math.PI * 2); ctx.fill();
-    if (s < 6) return;
-    const hx = px + s * body * .95, hy = py - s * body * .35;
-    ctx.strokeStyle = kind === 2 ? '#e8d6b0' : 'rgb(' + color.map(c => Math.round(c * .7)).join(',') + ')';
-    ctx.lineWidth = Math.max(1, s * .05); ctx.lineCap = 'round'; ctx.beginPath();
-    if (kind === 1) {        // long ears
-      ctx.moveTo(hx - s * .03, hy - s * head * .6); ctx.lineTo(hx - s * .1, hy - s * .32);
-      ctx.moveTo(hx + s * .03, hy - s * head * .6); ctx.lineTo(hx + s * .04, hy - s * .34);
-    } else if (kind === 2) { // antlers
-      ctx.moveTo(hx, hy - s * head * .7); ctx.lineTo(hx - s * .12, hy - s * .34); ctx.lineTo(hx - s * .2, hy - s * .3);
-      ctx.moveTo(hx, hy - s * head * .7); ctx.lineTo(hx + s * .12, hy - s * .34); ctx.lineTo(hx + s * .2, hy - s * .3);
-    } else {                 // pointed ears and a tail
-      ctx.moveTo(hx - s * .07, hy - s * head * .5); ctx.lineTo(hx - s * .05, hy - s * .25);
-      ctx.moveTo(hx + s * .07, hy - s * head * .5); ctx.lineTo(hx + s * .06, hy - s * .25);
-      ctx.moveTo(px - s * body, py + s * .05); ctx.lineTo(px - s * (body + .16), py + s * .14);
-    }
-    ctx.stroke();
-    ctx.fillStyle = '#141414';
-    ctx.beginPath(); ctx.arc(hx + s * head * .35, hy - s * head * .1, Math.max(.6, s * .028), 0, Math.PI * 2); ctx.fill();
+    if (s >= 6) ctx.stroke();
   }
   const ease = {
     inOut: t => t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2,
@@ -88,6 +102,7 @@
       this.data = null;
       this.drag = null;
       this.hoverHandler = null;
+      this.overlay = null;
       this.effectsEnabled = typeof options.effectsEnabled === 'boolean' ? options.effectsEnabled
         : !(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches);
       this.effects = [];
@@ -98,6 +113,7 @@
       this.boundaryMode = "entity";
       this.mode = '2d';
       canvas.style.touchAction = 'none';
+      if (root.addEventListener) root.addEventListener('cellgame:theme', () => this.refreshTheme());
       if (root.document && root.document.addEventListener) {
         root.document.addEventListener('visibilitychange', () => {
           if (root.document.hidden) this.cancelFrame();
@@ -113,6 +129,7 @@
         this.setZoom(this.zoom * (event.deltaY < 0 ? 2 : 0.5));
       }, {passive: false});
       canvas.addEventListener('pointerdown', event => {
+        if (event.button !== 0) return;   // the right button belongs to the lab's lasso
         if (this.hoverHandler) this.hoverHandler(null);
         this.drag = {x: event.clientX, y: event.clientY, cx: this.centerX, cy: this.centerY};
         canvas.setPointerCapture(event.pointerId);
@@ -121,6 +138,7 @@
         if (!this.data) return;
         const rect = canvas.getBoundingClientRect();
         if (!this.drag) {
+          if (this.hoverHandler && event.buttons) { this.hoverHandler(null); return; }   // e.g. a right-button lasso
           if (this.hoverHandler) {
             const point = this.screenToWorld((event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height);
             const x = Math.floor(point.x), y = Math.floor(point.y);
@@ -154,6 +172,17 @@
       });
     }
     setHoverHandler(handler) { this.hoverHandler = handler; }
+    /* fn(ctx, toCanvas, tile) runs after every frame; toCanvas(x, y) gives the
+       canvas pixel at a tile's centre in either view, tile its size in pixels. */
+    setOverlay(fn) { this.overlay = fn; this.render(); }
+    drawOverlay(toCanvas, tile) {
+      if (!this.overlay) return;
+      const ctx = this.context;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      this.overlay(ctx, toCanvas, tile);
+      ctx.restore();
+    }
     /* Canvas fractions (0..1) to world tile coordinates, for the current mode. */
     screenToWorld(fx, fy) {
       if (this.isIso()) return this.isoScreenToWorld(fx * this.canvas.width, fy * this.canvas.height);
@@ -188,6 +217,15 @@
       this.render();
     }
     colorOf(owner) { return (this.data && this.data.colors[owner]) || defaultColor(owner); }
+    theme() { return THEMES[themeName()]; }
+    /* Repaint everything theme-coloured after the page theme changes. */
+    refreshTheme() {
+      if (!this.data) return;
+      this.paintBuffer();
+      if (this.isIso()) this.updateIsoGround();
+      this.isoStaticKey = null;
+      this.render();
+    }
     /* Tile-edge outlines, used in pixel mode. */
     drawBoundaries(x0, y0, w, h, sx, sy) {
       const d=this.data, mode=this.boundaryMode, ctx=this.context;
@@ -197,7 +235,7 @@
         const i=y*this.width+x;
         return mode === 'entity' ? (d.owners[i] ? d.organisms[i] : 0) : (d.owners[i] === d.myPlayer ? 1 : 0);
       };
-      ctx.strokeStyle=mode === 'entity' ? '#f7f5c2' : '#78e4ff';
+      ctx.strokeStyle=this.theme().boundary;
       ctx.lineWidth=Math.max(1, Math.min(3, Math.min(sx,sy)*.12));
       ctx.beginPath();
       for (let y=Math.max(0,Math.floor(y0));y<Math.min(this.height,Math.ceil(y0+h));y++) {
@@ -285,33 +323,40 @@
       this.active = true;
       this.hasLiving = data.owners.some((owner, i) => owner > 0 && (!data.seen || data.seen[i] === 1));
       if (events && events.length) this.addEffects(events);
-      this.buffer.width = this.width; this.buffer.height = this.height;
-      const image = this.bufferContext.createImageData(this.width, this.height);
-      const colors = {};
-      for (let i = 0; i < this.width * this.height; i++) {
-        const owner = data.owners[i];
-        let color;
-        const seen = data.seen ? data.seen[i] : 1;
-        if (!seen) color = [4, 8, 6];  // never perceived
-        else if (owner) {
-          if (!colors[owner]) colors[owner] = fromHex(data.colors[owner] || defaultColor(owner));
-          color = colors[owner];
-        } else if (data.fauna && FAUNA_COLORS[data.fauna[i]]) color = FAUNA_COLORS[data.fauna[i]];
-        else if (data.blocks && BLOCK_COLORS[data.blocks[i]]) color = BLOCK_COLORS[data.blocks[i]];
-        else if (data.materials && data.materials[i] === 2) color = [222, 74, 23];
-        else if (data.materials && data.materials[i] === 3) color = [147, 94, 159];
-        else if (data.food[i] > 0) color = data.materials && data.materials[i] === 1 ? [205, 74, 121] : [51, 155, 80];
-        else color = ((data.biomes && BIOME_GROUND[data.biomes[i]]) || [11, 23, 16]);
-        // Remembered tiles are drawn faded: they may have changed since.
-        if (seen === 2) color = color.map(c => Math.round(c * .42));
-        const k = i * 4;
-        image.data[k] = color[0]; image.data[k+1] = color[1];
-        image.data[k+2] = color[2]; image.data[k+3] = 255;
-      }
-      this.bufferContext.putImageData(image, 0, 0);
+      this.paintBuffer();
       if (this.isIso()) this.updateIsoGround();
       this.render();
       this.scheduleFrame();
+    }
+    /* Two one-pixel-per-tile images: everything (pixel mode) and bare ground
+       (under droplet mode). */
+    paintBuffer() {
+      const d = this.data, t = this.theme(), W = this.width, H = this.height, colors = {};
+      if (!this.groundBuffer) {
+        this.groundBuffer = root.document.createElement('canvas');
+        this.groundContext = this.groundBuffer.getContext('2d');
+      }
+      for (const c of [this.buffer, this.groundBuffer]) { c.width = W; c.height = H; }
+      const image = this.bufferContext.createImageData(W, H), ground = this.groundContext.createImageData(W, H);
+      const put = (target, k, c) => { target.data[k] = c[0]; target.data[k+1] = c[1]; target.data[k+2] = c[2]; target.data[k+3] = 255; };
+      for (let i = 0; i < W * H; i++) {
+        const owner = d.owners[i], seen = d.seen ? d.seen[i] : 1, material = d.materials ? d.materials[i] : 0;
+        let base = (d.biomes && t.ground[d.biomes[i]]) || t.empty, color;
+        if (!seen) base = color = t.unseen;
+        else if (owner) color = colors[owner] || (colors[owner] = fromHex(d.colors[owner] || defaultColor(owner)));
+        else if (d.fauna && FAUNA_COLORS[d.fauna[i]]) color = FAUNA_COLORS[d.fauna[i]];
+        else if (d.blocks && BLOCK_COLORS[d.blocks[i]]) color = mix(base, BLOCK_COLORS[d.blocks[i]], .5);
+        else if (MATERIAL_COLORS[material]) color = MATERIAL_COLORS[material];
+        else if (d.food[i] > 0) {   // a soft tint, so a zoomed-out world reads as areas, not speckle
+          const amount = Math.min(1, d.food[i] / (d.foodScale || 1) / 15);
+          color = mix(base, material === 1 ? FOOD_COLORS.berry : FOOD_COLORS.plant, .22 + .38 * amount);
+        } else color = base;
+        // Remembered tiles are drawn faded: they may have changed since.
+        if (seen === 2) { color = faded(color, t); base = faded(base, t); }
+        put(image, i * 4, color); put(ground, i * 4, base);
+      }
+      this.bufferContext.putImageData(image, 0, 0);
+      this.groundContext.putImageData(ground, 0, 0);
     }
     /* Tiles whose static cell is replaced by an animation this frame. */
     animatedTiles(time) {
@@ -338,13 +383,14 @@
       const ctx = this.context, cw = this.canvas.width, ch = this.canvas.height;
       const sx = cw / w, sy = ch / h, time = this.now(), hidden = this.animatedTiles(time);
       ctx.imageSmoothingEnabled = false;
-      ctx.fillStyle = this.data.seen ? '#040806' : '#09120e';
+      ctx.fillStyle = this.theme().bg;
       ctx.fillRect(0, 0, cw, ch);
       if (Math.min(sx, sy) < VECTOR_MIN) {
         ctx.drawImage(this.buffer, x0, y0, w, h, 0, 0, cw, ch);
+        // Under a moving or newborn cell, show the bare ground.
         for (const index of hidden) {
-          ctx.fillStyle = this.data.food[index] > 0 ? '#339b50' : '#0b1710';
-          ctx.fillRect((index % this.width - x0) * sx, (Math.floor(index / this.width) - y0) * sy, sx, sy);
+          const tx = index % this.width, ty = Math.floor(index / this.width);
+          ctx.drawImage(this.groundBuffer, tx, ty, 1, 1, (tx - x0) * sx, (ty - y0) * sy, sx, sy);
         }
         this.drawBoundaries(x0, y0, w, h, sx, sy);
         this.drawAmbientPixels(x0, y0, w, h, sx, sy, time);
@@ -352,6 +398,7 @@
         this.drawDroplets(x0, y0, w, h, sx, sy, hidden, time);
       }
       this.drawEffects((x, y) => [(x - x0 + .5) * sx, (y - y0 + .5) * sy], Math.max(3, Math.min(sx, sy)), time);
+      this.drawOverlay((x, y) => [(x - x0 + .5) * sx, (y - y0 + .5) * sy], Math.min(sx, sy));
     }
     drawAmbientPixels(x0, y0, w, h, sx, sy, time) {
       if (!this.effectsEnabled || !this.hasLiving) return;
@@ -369,56 +416,39 @@
       }
       ctx.globalAlpha = 1;
     }
-    /* Droplet mode: ground, food, membranes, bodies, details. */
+    /* Droplet mode: ground, hazards, blocks, food, animals, then cells. */
     drawDroplets(x0, y0, w, h, sx, sy, hidden, time) {
-      const ctx = this.context, d = this.data, W = this.width, s = Math.min(sx, sy);
+      const ctx = this.context, d = this.data, W = this.width, s = Math.min(sx, sy), t = this.theme();
       const xa = Math.max(0, Math.floor(x0)), xb = Math.min(W, Math.ceil(x0 + w));
       const ya = Math.max(0, Math.floor(y0)), yb = Math.min(this.height, Math.ceil(y0 + h));
       const cx = x => (x - x0 + .5) * sx, cy = y => (y - y0 + .5) * sy;
-      ctx.fillStyle = d.seen ? '#040806' : '#09120e';
-      ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
-      const cells = [], food = [], animals = [];
-      for (let y = ya; y < yb; y++) for (let x = xa; x < xb; x++) {
-        const i = y * W + x, seen = d.seen ? d.seen[i] : 1;
-        if (seen && d.biomes && BIOME_GROUND[d.biomes[i]]) {
-          let color = BIOME_GROUND[d.biomes[i]];
-          if (seen === 2) color = color.map(c => Math.round(c * .42));
-          ctx.fillStyle = 'rgb(' + color.join(',') + ')';
-          ctx.fillRect((x-x0)*sx, (y-y0)*sy, sx+.5, sy+.5);
-        } else if (d.seen && seen) {
-          ctx.fillStyle = seen === 1 ? '#0b1611' : '#070e0b';
-          ctx.fillRect((x - x0) * sx, (y - y0) * sy, sx + .5, sy + .5);
-        }
-        if (seen && d.materials && d.materials[i] >= 2) {
-          ctx.globalAlpha = seen === 2 ? .3 : .8;
-          ctx.fillStyle = d.materials[i] === 2 ? '#dc4d18' : '#a96aba';
-          ctx.fillRect((x-x0+.15)*sx, (y-y0+.15)*sy, sx*.7, sy*.7);
-          ctx.globalAlpha = 1;
-        }
-        if (seen && d.blocks && BLOCK_COLORS[d.blocks[i]]) {
-          const color = BLOCK_COLORS[d.blocks[i]];
-          ctx.globalAlpha = seen === 2 ? .42 : 1;
-          ctx.fillStyle = 'rgb(' + color.join(',') + ')';
-          ctx.fillRect((x-x0+.08)*sx, (y-y0+.08)*sy, sx*.84, sy*.84);
-          if (s >= 8 && root.CellWorldView.Pixels) root.CellWorldView.Pixels.tile2d(ctx, d.blocks[i], (x-x0+.08)*sx, (y-y0+.08)*sy, s*.84, x, y);
-          ctx.globalAlpha = 1;
-        }
-        if (d.owners[i]) { if (!hidden.has(i)) cells.push(i); }
-        else if (seen && d.fauna && d.fauna[i]) animals.push(i);
-        else if ((!d.blocks || !d.blocks[i]) && d.food[i] > 0) food.push(i);
-      }
-      if (s >= 12) {   // faint lattice once tiles are large
-        ctx.strokeStyle = 'rgba(160,220,180,.045)'; ctx.lineWidth = 1; ctx.beginPath();
+      ctx.drawImage(this.groundBuffer, x0, y0, w, h, 0, 0, this.canvas.width, this.canvas.height);
+      if (s >= 12) {   // a hairline grid once tiles are large
+        ctx.strokeStyle = t.grid; ctx.lineWidth = 1; ctx.beginPath();
         for (let x = xa; x <= xb; x++) { ctx.moveTo((x - x0) * sx, 0); ctx.lineTo((x - x0) * sx, this.canvas.height); }
         for (let y = ya; y <= yb; y++) { ctx.moveTo(0, (y - y0) * sy); ctx.lineTo(this.canvas.width, (y - y0) * sy); }
         ctx.stroke();
       }
+      const cells = [], food = [], animals = [], radius = Math.max(1, s * .12);
+      for (let y = ya; y < yb; y++) for (let x = xa; x < xb; x++) {
+        const i = y * W + x, seen = d.seen ? d.seen[i] : 1;
+        if (!seen) continue;
+        const hazard = d.materials && MATERIAL_COLORS[d.materials[i]], block = d.blocks && BLOCK_COLORS[d.blocks[i]];
+        if (hazard || block) {
+          const color = block || hazard, inset = block ? .08 : .14;
+          ctx.fillStyle = rgb(seen === 2 ? faded(color, t) : color);
+          roundRect(ctx, (x - x0 + inset) * sx, (y - y0 + inset) * sy, sx * (1 - 2 * inset), sy * (1 - 2 * inset), radius);
+        }
+        if (d.owners[i]) { if (!hidden.has(i)) cells.push(i); }
+        else if (d.fauna && d.fauna[i]) animals.push(i);
+        else if (!block && d.food[i] > 0) food.push(i);
+      }
       const scale = d.foodScale || 1;
       for (const i of food) {
         const amount = Math.min(1, d.food[i] / scale / 15), x = i % W, y = (i - x) / W;
-        ctx.globalAlpha = d.seen && d.seen[i] === 2 ? .35 : .85;
-        ctx.fillStyle = d.materials && d.materials[i] === 1 ? '#db719c' : '#2f9e5c';
-        ctx.beginPath(); ctx.arc(cx(x), cy(y), s * (.1 + .14 * amount), 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = d.seen && d.seen[i] === 2 ? .35 : .9;
+        ctx.fillStyle = rgb(d.materials && d.materials[i] === 1 ? FOOD_COLORS.berry : FOOD_COLORS.plant);
+        ctx.beginPath(); ctx.arc(cx(x), cy(y), s * (.1 + .13 * amount), 0, Math.PI * 2); ctx.fill();
       }
       for (const i of animals) {
         const x = i % W, y = (i - x) / W;
@@ -439,7 +469,6 @@
           ctx.fillStyle = color; ctx.strokeStyle = color;
           const pulse = this.breath(i, time);
           ctx.beginPath(); ctx.arc(cx(x), cy(y), s * radius * pulse, 0, Math.PI * 2); ctx.fill();
-          if (!bridge) continue;
           ctx.lineWidth = s * bridge * pulse; ctx.lineCap = 'round';
           for (const bit of FORWARD) {
             const j = neighbor(i, bit);
@@ -450,29 +479,19 @@
         }
         ctx.globalAlpha = 1;
       };
-      // Membrane: the same shape, slightly larger, behind each body.
-      if (this.boundaryMode === 'entity' && d.organisms) pass(.52, .98, () => 'rgba(247,245,194,.55)');
-      else if (this.boundaryMode === 'unity' && d.myPlayer) pass(.52, .98, () => 'rgba(120,228,255,.6)', i => d.owners[i] === d.myPlayer);
-      pass(.44, .66, i => this.colorOf(d.owners[i]));
-      if (s < 7) return;
-      for (const i of cells) {   // gloss, nucleus, armour
-        const x = i % W, y = (i - x) / W, px = cx(x), py = cy(y);
+      // Membrane: the same shape, larger, behind each body; then a darker rim.
+      if (this.boundaryMode === 'entity' && d.organisms) pass(.54, 1, () => t.membrane);
+      else if (this.boundaryMode === 'unity' && d.myPlayer) pass(.54, 1, () => t.membrane, i => d.owners[i] === d.myPlayer);
+      const rims = new Map(), rim = owner => rims.get(owner) || rims.set(owner, shade(this.colorOf(owner), -.34)).get(owner);
+      if (s >= 6) pass(.46, .72, i => rim(d.owners[i]));
+      pass(.41, .6, i => this.colorOf(d.owners[i]));
+      if (s < 5) return;
+      ctx.strokeStyle = t.ink; ctx.lineWidth = Math.max(1, s * .06);
+      for (const i of cells) {   // armour: a thin ring
+        if (!d.types || d.types[i] !== 1) continue;
+        const x = i % W, y = (i - x) / W;
         ctx.globalAlpha = d.seen && d.seen[i] === 2 ? .3 : 1;
-        const pulse = this.breath(i, time);
-        ctx.fillStyle = 'rgba(255,255,255,.26)';
-        ctx.beginPath(); ctx.arc(px - s * .13, py - s * .15, s * .16 * pulse, 0, Math.PI * 2); ctx.fill();
-        if (s >= 16) {
-          ctx.fillStyle = 'rgba(255,255,255,.14)';
-          ctx.beginPath(); ctx.arc(px + s * .20, py + s * .16, s * .055 * pulse, 0, Math.PI * 2); ctx.fill();
-        }
-        if (s >= 14) {
-          ctx.fillStyle = shade(this.colorOf(d.owners[i]), -.45);
-          ctx.beginPath(); ctx.arc(px + s * .05, py + s * .06, s * .085, 0, Math.PI * 2); ctx.fill();
-        }
-        if (d.types && d.types[i] === 1) {
-          ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = Math.max(1, s * .07);
-          ctx.beginPath(); ctx.arc(px, py, s * .34, 0, Math.PI * 2); ctx.stroke();
-        }
+        ctx.beginPath(); ctx.arc(cx(x), cy(y), s * .26, 0, Math.PI * 2); ctx.stroke();
       }
       ctx.globalAlpha = 1;
     }
@@ -511,18 +530,18 @@
             dot(bx + Math.cos(a) * r, by + Math.sin(a) * r, s * .06 * (1 - t));
           }
         } else if (kind === 'eat') {
-          ctx.strokeStyle = '#b9f59a'; ctx.globalAlpha = .9 * (1 - t);
+          ctx.strokeStyle = rgb(FOOD_COLORS.plant); ctx.globalAlpha = .9 * (1 - t);
           ring(bx, by, s * (.95 - .55 * ease.out(t)));          // absorbed inward
-          ctx.fillStyle = '#e6ffd0'; ctx.globalAlpha = .5 * Math.sin(Math.PI * t);
+          ctx.fillStyle = rgb(FOOD_COLORS.plant); ctx.globalAlpha = .5 * Math.sin(Math.PI * t);
           dot(bx, by, s * .2);
         } else if (kind === 'attack') {
           const k = ease.out(Math.min(1, t * 2));
-          ctx.strokeStyle = '#ffcf85'; ctx.globalAlpha = 1 - t; ctx.lineWidth = Math.max(1, s * .1);
+          ctx.strokeStyle = '#f0a040'; ctx.globalAlpha = 1 - t; ctx.lineWidth = Math.max(1, s * .1);
           ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(ax + (bx - ax) * k, ay + (by - ay) * k); ctx.stroke();
           ring(bx, by, s * (.25 + t * .8));
         } else if (kind === 'share') {
           const k = ease.inOut(t);
-          ctx.fillStyle = '#a8f7dc'; ctx.globalAlpha = Math.sin(Math.PI * t);
+          ctx.fillStyle = '#4fc3b0'; ctx.globalAlpha = Math.sin(Math.PI * t);
           dot(ax + (bx - ax) * k, ay + (by - ay) * k, s * .13);
         }
         ctx.restore();
@@ -578,5 +597,5 @@
     });
   }
   root.CellWorldView = {WorldView, attachViewModeButton, defaultColor, bytesFromBase64, intArrayFromBase64, attachOrganismTooltip,
-    drawAnimal, shade, fromHex, BIOME_GROUND, BLOCK_COLORS, FAUNA_COLORS};
+    drawAnimal, shade, fromHex, rgb, themeName, THEMES, FOOD_COLORS, MATERIAL_COLORS, BLOCK_COLORS, FAUNA_COLORS};
 })(typeof window === 'undefined' ? globalThis : window);

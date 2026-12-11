@@ -14,6 +14,11 @@ from cellgame.shared.properties import Option, resolve
 from cellgame.shared.world_parameters import BOUNDS, DEFAULTS
 
 PRESETS = ("balanced", "lush", "challenging", "deep-dive", "go")
+SPEED_TICK_MS = {"slow": 3000, "normal": 1000, "fast": 500}   # game-speed -> milliseconds per tick
+SPEEDS = (*SPEED_TICK_MS, "custom")
+CUSTOM_TICK_MS = 1000         # game-speed=custom without a tick-ms
+SPAWN_MODES = ("near", "spread", "random", "point")
+GAME_MODES = ("mixed", "auto", "manual")   # who steers the cells; see docs/COMMAND_zh.md
 TITLE = "CellGame 服务器设置（server.properties）"
 
 _ECONOMY_HELP = {
@@ -24,6 +29,7 @@ _ECONOMY_HELP = {
     "reproduce_min_energy": "繁殖所需的最低能量（物种设置无法低于它）", "child_energy": "新生细胞的初始能量",
     "eat_gain": "每次进食最多获得的能量", "attack_reward_percent": "击败敌方细胞后获得其能量的百分比",
     "armor_defense_bonus": "装甲细胞的额外防御", "armor_move_surcharge": "装甲细胞移动的额外消耗",
+    "bonded_eat_bonus": "相连细胞（至少有一个连接）每次进食额外获得的能量，不消耗食物；0 关闭",
 }
 
 SERVER_OPTIONS = (
@@ -37,10 +43,34 @@ SERVER_OPTIONS = (
     Option("world-rules", "world_rules", "path", None,
            "可选：Python 世界规则文件（相对于本文件的路径）；填写后取代 world-preset。"
            "文件可定义 MANIFEST、on_epoch、on_event", "世界"),
-    Option("tick-ms", "tick_ms", "int", 3000, "每个时刻的毫秒数，越小世界越快", "世界", low=100, high=600000),
+    Option("world-size", "world_size", "int", None,
+           "地图边长（格），留空使用世界预设的大小（多数为 256，深潜为 128）；越大越适合多人，也越耗电脑性能",
+           "世界", low=16, high=512),
+    Option("game-speed", "game_speed", "choice", "normal",
+           "世界速度：slow 慢（3 秒一刻）/ normal 正常（1 秒）/ fast 快（0.5 秒）/ custom 使用下面的 tick-ms",
+           "世界", choices=SPEEDS),
+    Option("tick-ms", "tick_ms", "int", None,
+           "game-speed=custom 时每个时刻的毫秒数（旧设置文件只写了 tick-ms 时也使用它）", "世界", low=100, high=600000),
     Option("seed", "seed", "int", None, "世界种子；留空时公开地图的世界为 0，地图不公开的世界随机", "世界",
            low=0, high=4294967295),
     Option("record", "record", "path", None, "可选：把世界回放保存到这个新文件（不会覆盖已有文件）", "世界"),
+    Option("spawn-mode", "spawn_mode", "choice", "near",
+           "新物种落在哪里：near 离最近的物种约 spawn-distance 格 / spread 尽量远离其他物种 / "
+           "random 随机 / point 出生点 spawn-x,spawn-y 附近", "出生", choices=SPAWN_MODES),
+    Option("spawn-distance", "spawn_distance", "int", 20,
+           "near 模式下离最近物种的距离（格）；20 时通常一两百步内相遇，越小越早", "出生", low=12, high=512),
+    Option("spawn-x", "spawn_x", "int", None, "point 模式的出生点 x，留空为地图中心", "出生", low=0, high=511),
+    Option("spawn-y", "spawn_y", "int", None, "point 模式的出生点 y，留空为地图中心", "出生", low=0, high=511),
+    Option("spawn-radius", "spawn_radius", "int", 24,
+           "point 模式下新物种离出生点最远多少格", "出生", low=0, high=256),
+    Option("game-mode", "game_mode", "choice", "mixed",
+           "游戏模式：mixed 混合（物种程序照常运行，玩家也能实时圈选下令）/ auto 自动（只有物种程序，"
+           "适合编程对战）/ manual 手动（物种程序不运行，细胞全听玩家指挥，适合慢速世界）", "玩法",
+           choices=GAME_MODES),
+    Option("leaderboard", "leaderboard", "choice", None,
+           "排行榜：on 向玩家和观察台显示细胞数、峰值、击败数和存活时间 / off 关闭；"
+           "留空时地图公开的世界打开，地图不公开的世界（如深潜）关闭，以免泄露各物种的规模", "玩法",
+           choices=("on", "off")),
     Option("perception", "perception", "choice", None,
            "感知方式，留空则用世界本身的设置：legacy 全图 / radius 半径 / blanket 毯感知", "感知与可见性",
            choices=PERCEPTION_MODELS),
@@ -71,4 +101,25 @@ def resolve_server_settings(args: Any, props: dict[str, Any], base_dir: Path) ->
         file_rules = props.get("world-rules")
         settings["world_rules"] = str((Path(base_dir) / file_rules).resolve()) if file_rules else None
         settings["world_preset"] = props.get("world-preset", "balanced")
+    settings["tick_ms"] = resolve_tick_ms(args, props)
+    if getattr(args, "tick_ms", None) is not None or (
+            "game-speed" not in props and getattr(args, "game_speed", None) is None and "tick-ms" in props):
+        settings["game_speed"] = "custom"
     return settings
+
+
+def resolve_tick_ms(args: Any, props: dict[str, Any]) -> int:
+    """Milliseconds per tick.
+
+    --tick-ms wins; then the chosen game-speed; a file that sets tick-ms but no
+    game-speed (written before game-speed existed) keeps its tick-ms.
+    """
+    cli_tick, cli_speed = getattr(args, "tick_ms", None), getattr(args, "game_speed", None)
+    if cli_tick is not None:
+        return cli_tick
+    speed = cli_speed or props.get("game-speed")
+    if speed is None:
+        return props.get("tick-ms", SPEED_TICK_MS["normal"])
+    if speed == "custom":
+        return props.get("tick-ms", CUSTOM_TICK_MS)
+    return SPEED_TICK_MS[speed]

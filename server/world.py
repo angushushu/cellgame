@@ -30,6 +30,7 @@ from cellgame.shared.tick_utils import compute_delta, expand_neighborhood
 from cellgame.shared.world_parameters import DEFAULTS, action_cost
 from .organisms import Organisms
 from .terrain import generate_blocks, generate_terrain
+from .spawning import SpawnRules, choose_center
 from .wildlife import MEAT, TOUGHNESS, population, seed_wildlife, step_wildlife
 
 
@@ -52,6 +53,8 @@ class WorldState:
         self.next_cell_id = 1
         self.manifest = default_manifest()
         self.rules = DEFAULT_RULES
+        self.spawn_rules = SpawnRules()   # where new species land; the server sets it
+        self.last_kills = {}            # player id -> enemy cells it defeated this tick
         self._roles_cache = (None, None)
         self.sense_boost = {}       # cell_id -> radius for the next observation
         self.player_events = {}     # player_id -> [(kind, cell_id, action, code, other)]
@@ -253,22 +256,9 @@ class WorldState:
 
     # -- player lifecycle -------------------------------------------------
     def spawn_player(self, player_id, species_id, count=20, seed=None):
-        """Choose a spread-out cluster, preferring distance from existing players."""
+        """Place a starting cluster where the world's spawn rules say (spawning.py)."""
         rng = np.random.default_rng(seed if seed is not None else player_id * 7919 + 13)
-        margin_x, margin_y = min(8, max(0, (self.w - 1) // 2)), min(8, max(0, (self.h - 1) // 2))
-        cx_candidates = rng.integers(margin_x, self.w - margin_x, size=96)
-        cy_candidates = rng.integers(margin_y, self.h - margin_y, size=96)
-        ys, xs = np.where((self.arrays.owner != 0) & (self.arrays.owner != player_id))
-        if len(xs):
-            # Bounded work even in crowded late-game worlds.
-            if len(xs) > 2048:
-                selection = rng.choice(len(xs), 2048, replace=False)
-                xs, ys = xs[selection], ys[selection]
-            distances = (cx_candidates[:, None] - xs[None, :]) ** 2 + (cy_candidates[:, None] - ys[None, :]) ** 2
-            best = int(np.argmax(np.min(distances, axis=1)))
-        else:
-            best = 0
-        cx, cy = int(cx_candidates[best]), int(cy_candidates[best])
+        cx, cy = choose_center(self.arrays.owner, player_id, self.spawn_rules, rng)
         placed = 0
         tries = 0
         while placed < count and tries < count * 200:
@@ -327,6 +317,7 @@ class WorldState:
 
         counts = {"move": 0, "attack": 0, "reproduce": 0, "eat": 0,
                   "change": 0, "state": 0, "die": 0}
+        kills = self.last_kills
         act = arr["action"].astype(int)
         sx, sy = arr["src_x"].astype(int), arr["src_y"].astype(int)
         tx, ty = arr["tgt_x"].astype(int), arr["tgt_y"].astype(int)
@@ -390,7 +381,9 @@ class WorldState:
                 if food > 0:
                     gain = min(self.constraints["eat_gain"], float(food))
                     A.env_food[ty[i], tx[i]] = food - gain
-                    A.energy[sy[i], sx[i]] = min(32767, int(A.energy[sy[i], sx[i]]) + int(gain))
+                    # Connected cells digest better: the bonus is energy, not food.
+                    bonus = self.constraints.get("bonded_eat_bonus", 0) if A.bonds[sy[i], sx[i]] else 0
+                    A.energy[sy[i], sx[i]] = min(32767, int(A.energy[sy[i], sx[i]]) + int(gain) + bonus)
                     self.last_rule_events.append({"type": "eat", "x": int(sx[i]), "y": int(sy[i]),
                                                   "cell_id": int(A.cell_id[sy[i], sx[i]]),
                                                   "material": int(A.env_material[ty[i], tx[i]])})
@@ -532,6 +525,7 @@ class WorldState:
                 new_energy = int(A.energy[sy[i], sx[i]]) + (victim_energy * self.constraints["attack_reward_percent"]) // 100 - action_cost(Action.ATTACK, self.constraints)
                 A.energy[sy[i], sx[i]] = min(32767, new_energy)
                 counts["attack"] += 1
+                kills[int(player_ids[i])] = kills.get(int(player_ids[i]), 0) + 1
 
         if n:
             self.version += 1

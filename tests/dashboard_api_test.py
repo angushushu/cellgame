@@ -63,7 +63,9 @@ def main():
     code, body, ctype = get_asset()
     assert code == 200 and b"CellWorldView" in body and "javascript" in ctype
     code, body, ctype = get_asset("/ui.css")
-    assert code == 200 and b"--life" in body and ctype.startswith("text/css")
+    assert code == 200 and b"[data-theme=light]" in body and ctype.startswith("text/css")
+    code, body, ctype = get_asset("/theme.js")
+    assert code == 200 and b"cellgame:theme" in body and "javascript" in ctype
     print("DASHBOARD API TEST PASSED")
 
 
