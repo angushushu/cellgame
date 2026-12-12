@@ -8,6 +8,7 @@ An experimental multiplayer world for programmable cellular life.
 
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![Status](https://img.shields.io/badge/status-alpha-E6A23C?style=flat-square)
+![License](https://img.shields.io/badge/license-GPL--3.0-2B6CB0?style=flat-square)
 ![World](https://img.shields.io/badge/simulation-2D-38A169?style=flat-square)
 
 English · [简体中文](README_zh.md)
@@ -18,16 +19,21 @@ English · [简体中文](README_zh.md)
 
 ## Explore
 
-Create a species and watch it live alongside others in a shared world. Cells can forage, reproduce, connect, cooperate, and compete. Compose behaviors visually, write Python rules, or connect a local agent. The server validates actions and applies the world’s rules.
+Create a species and watch it live alongside others in a shared world. Cells can forage, reproduce, connect, cooperate, and compete. Draw behaviors as drag-and-drop flowcharts, write Python rules, or connect a local agent. The server validates actions and applies the world’s rules.
 
-- 🧩 **Build:** combine behavior modules or write your own strategies.
+- 🧩 **Build:** draw a behavior flowchart from blocks and arrows, or write your own strategies.
 - 🦠 **Grow:** connect cells into organisms and coordinate them across scales.
 - 🌍 **Experiment:** choose a world preset, perception mode, or custom rules.
 - 🔌 **Extend:** build agents and interfaces with the Python API and protocol.
 
-## Quick start
+## Download and play
 
-Requires Python **3.10+**. On Windows, double-click `Start-Game.bat` to play alone: it starts the server and the client and opens the [species lab](http://localhost:8081/) in your browser. For multiplayer, the host runs `Start-Server.bat` ([world observatory](http://localhost:8080/)) and every player runs `Start-Client.bat`. To join another host, enter its WebSocket address under "连接与资料" in the species lab.
+CellGame is free and open source. Download `CellGame-<version>.zip` from the [latest release](https://github.com/angushushu/cellgame/releases/latest) (or clone this repository) and unpack it. You need Python **3.10+**; the first start installs the rest.
+
+- **Windows:** double-click `Start-Game.bat`.
+- **macOS / Linux:** run `./start-game.sh` in a terminal.
+
+To play alone, double-click `Start-Game.bat` on Windows or run `./start-game.sh` on macOS/Linux: it starts the server and the client and opens the [species lab](http://localhost:8081/) in your browser. For multiplayer, the host runs `Start-Server.bat` or `./start-game.sh server` ([world observatory](http://localhost:8080/)) and every player runs `Start-Client.bat` or `./start-game.sh client`. To join another host, enter its WebSocket address under "连接与资料" in the species lab.
 
 <details>
 <summary>Manual setup</summary>
@@ -49,14 +55,18 @@ On macOS/Linux, use `venv/bin/python`. See the [full overview](docs/overview_en.
 
 | Explore | Guide |
 | :--- | :--- |
-| Species and local agents | [Programming guide](docs/automaton_zh.md) · [HTTP agent example](examples/local_agent_service.py) |
+| Species and local agents | [Species flowcharts](docs/SPECIES_FLOW_zh.md) · [Programming guide](docs/automaton_zh.md) · [HTTP agent example](examples/local_agent_service.py) |
 | Cell, Entity and Unity | [Multiscale interfaces](docs/MULTISCALE.md) |
-| Hosting and gameplay | [Map size, speed, spawning, leaderboard and connected forms](docs/GAMEPLAY_zh.md) · [Real-time command: lasso, flowchart macros and game modes](docs/COMMAND_zh.md) · [Interface](docs/UI_zh.md) |
+| Hosting and gameplay | [Map size, speed, spawning, scoreboard, chat and connected forms](docs/GAMEPLAY_zh.md) · [Real-time command: lasso, flowchart macros and game modes](docs/COMMAND_zh.md) · [Interface](docs/UI_zh.md) |
 | Worlds and perception | [World rules](docs/world_rules_zh.md) · [Perception](docs/WORLD_MANIFEST_zh.md) · [Blocks](docs/BLOCKS_zh.md) · [Wildlife and 2.5D view](docs/WILDLIFE_zh.md) · [UI design](docs/UI_zh.md) |
 | Integrations | [Core standard](docs/CORE_STANDARD_zh.md) · [Core review](docs/CORE_REVIEW_zh.md) |
 | More | [Full overview](docs/overview_en.md) · [Examples](examples/) · [Tests](tests/) |
 
 Most detailed guides are currently in Chinese.
+
+## Contributing and license
+
+Bug reports, species, worlds and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). CellGame is free software under the [GNU General Public License v3.0 or later](LICENSE): you may use, study, share and modify it, and versions you distribute must stay open under the same license.
 
 > **Alpha:** The world is a 2D simulation with visual depth effects and an optional 2.5D (isometric) view. Unity is currently a local coordination view, not a persistent server-side group. The prototype has no authentication or encrypted transport; use trusted networks and run only trusted Python rules.
 

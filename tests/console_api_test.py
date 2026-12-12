@@ -12,6 +12,7 @@ from client.executor import RuleExecutor
 from client.http_server import ConsoleServer
 from client.net import ClientState, GameClient
 from species.composer import PRESETS
+from cellgame.species.flow_design import config_to_design
 from server.world import WorldState
 import numpy as np
 
@@ -124,7 +125,21 @@ def main():
         assert set(request("/api/presets")["presets"]) == set(PRESETS)
         config = PRESETS["hunter"]
         assert request("/api/compose/apply", {"config": config})["ok"]
-        assert request("/api/state")["controller_type"] == "组合模式"
+        assert request("/api/state")["controller_type"] == "流程图"
+        assert request("/api/state")["species_design"] == config_to_design(config)
+        drawn = {"flow": {"start": "e", "nodes": [{"id": "e", "do": "eat"}]}, "settings": {}}
+        assert request("/api/compose/apply", {"design": drawn})["ok"]
+        assert request("/api/state")["species_design"]["flow"]["nodes"] == [{"id": "e", "do": "eat"}]
+        assert "b.eat(cell) or b.wait(cell)" in request("/api/compose/source", {"design": drawn})["source"]
+        assert not request("/api/compose/apply", {"design": {"flow": {"start": "x", "nodes": []}}})["ok"]
+        assert request("/api/preview", {"design": drawn, "ticks": 4})["ok"]
+        checked = request("/api/compose/check", {"config": PRESETS["spider"]})
+        assert checked["ok"] and checked["design"] == config_to_design(PRESETS["spider"])
+        assert "回路" in request("/api/compose/check", {"design": {"flow": {"start": "a", "nodes": [
+            {"id": "a", "do": "eat", "else": "a"}]}}})["error"]
+        library = request("/api/presets")
+        assert library["presets"]["hunter"]["design"] == config_to_design(config)
+        assert any(w["id"] == "share" and w["value"] for w in library["vocabulary"]["actions"])
         preview = request("/api/preview", {"config": config, "ticks": 8})
         assert preview["ok"] and preview["ticks"] == 8
         custom = "def decide(cells, neighborhood, env, constraints, tick):\n    return []"

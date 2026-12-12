@@ -123,7 +123,7 @@ Hosts also choose how a match plays ([gameplay settings](../docs/GAMEPLAY_zh.md)
 world-size=384        # map side in tiles, 16-512; empty keeps the preset's size
 game-speed=normal     # slow 3 s, normal 1 s, fast 0.5 s per tick; custom uses tick-ms
 spawn-mode=near       # near / spread / random / point (spawn-distance, spawn-x, spawn-y, spawn-radius)
-leaderboard=on        # standings for players and the observatory; empty = on unless the map is hidden
+scoreboard=cells      # the map's scoreboard: cells / peak / kills / alive / off; empty = cells unless the map is hidden
 bonded-eat-bonus=2    # extra energy when a connected cell eats
 ```
 

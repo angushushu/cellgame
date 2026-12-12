@@ -28,7 +28,9 @@ from cellgame.shared.profiles import default_color, validate_profile
 from cellgame.shared.protocol import array_to_b64, decode_msg, encode_msg, integer_rows
 from cellgame.shared.contract import PROTOCOL_VERSION, CONTRACT_VERSION, MAX_SILENT_TICKS, describe_contract, protocol_schema, negotiate_protocol
 from cellgame.shared.tick_utils import apply_delta
-from .leaderboard import Leaderboard
+from .leaderboard import OBJECTIVE_FIELDS, Leaderboard
+
+LEAVE_TEXT = {"disconnect": "离开了世界", "timeout": "超时掉线了"}
 
 try:
     from websockets.asyncio.server import serve
@@ -68,13 +70,18 @@ class GameServer:
         self._chat_counter = itertools.count(1)
         self.chat_clock = time.monotonic
         self.chat_history = deque(maxlen=CHAT_HISTORY_LIMIT)
+        self.species_names = {}    # player id -> name, kept until the leave notice is sent
+        self.living_species = set()   # player ids with cells, for extinction notices
         self.world = None          # WorldArrays mirror (None until snapshot)
         self.world_tick = 0
         self.totals = {"move": 0, "attack": 0, "reproduce": 0, "eat": 0,
                        "change": 0, "state": 0, "die": 0, "ecology_deaths": 0}
         self.latest_summary = {}
         self.organism_stats = {}
-        self.leaderboard = Leaderboard(enabled=self.world_config.get("leaderboard", True))
+        objective = self.world_config.get("scoreboard") or "cells"   # "off" also clears "leaderboard"
+        self.leaderboard = Leaderboard(enabled=self.world_config.get("leaderboard", True),
+                                       objective=objective if objective in OBJECTIVE_FIELDS else "cells",
+                                       title=self.world_config.get("scoreboard_title"))
         self.log_lines = []
         self.loop = None
 
@@ -212,6 +219,8 @@ class GameServer:
                                          color=color, request_id=payload.get("request_id"))
                     # A slow spectator or another player must not delay the
                     # originating client's confirmation.
+                    if pid in self.species_names:
+                        self.species_names[pid] = name
                     await ws.send(updated)
                     await self.broadcast(updated, skip=pid)
                 elif mtype == "chat_send" and pid is not None:
@@ -365,6 +374,27 @@ class GameServer:
         if peers:
             await asyncio.gather(*(send_one(ws) for ws in peers))
 
+    async def system_chat(self, text):
+        """A world notice in the chat log (joins, leaves, extinctions), shown greyed out.
+        It carries name "世界" so older clients still show who said it."""
+        message = {"id": next(self._chat_counter), "player_id": None, "name": "世界", "color": None,
+                   "text": text, "timestamp": time.time(), "system": True}
+        self.chat_history.append(message)
+        await self.broadcast(encode_msg("chat_message", **message))
+
+    async def announce_extinctions(self):
+        """Tell everyone when a species dies out; a hidden map keeps this secret."""
+        cells = self.latest_summary.get("cells_per_player", {})
+        living = {int(pid) for pid, n in cells.items() if int(n) > 0 and int(pid) in self.species_names}
+        gone = self.living_species - living
+        self.living_species = living
+        if not self.map_public:
+            return
+        for pid in sorted(gone):
+            name = self.species_names.get(pid)
+            if name is not None:
+                await self.system_chat(f"{name} 的物种灭绝了")
+
     def leaderboard_payload(self):
         if not self.leaderboard.enabled:
             return None
@@ -408,13 +438,19 @@ class GameServer:
                 color = (info["color"] if info else (extra[0] if extra else default_color(pid)))
                 name = info["name"] if info else name
                 self.leaderboard.join(pid)
+                self.species_names[pid] = name
                 await self.broadcast(encode_msg(
                     "player_joined", player_id=pid, species_name=name, color=color))
+                await self.system_chat(f"{name} 加入了世界")
             elif kind == "player_died":
                 _, pid, reason = event
                 self.leaderboard.leave(pid)
+                self.living_species.discard(pid)
                 await self.broadcast(encode_msg(
                     "player_left", player_id=pid, reason=reason))
+                name = self.species_names.pop(pid, None)
+                if name is not None:
+                    await self.system_chat(f"{name} {LEAVE_TEXT.get(reason, '离开了世界')}")
                 self.log(f"player {pid} died ({reason})")
             elif kind == "tick":
                 if len(event) > 2 and isinstance(event[2], dict):
@@ -423,6 +459,7 @@ class GameServer:
                     for k, v in event[3].items():
                         if k in self.totals:
                             self.totals[k] += int(v)
+                await self.announce_extinctions()
                 if self.leaderboard.enabled and len(event) > 4:
                     await self.publish_leaderboard(event[1], event[4])
             elif kind == "log":

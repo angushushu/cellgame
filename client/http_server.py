@@ -8,7 +8,11 @@ Serves console.html plus a small JSON API the page polls once a second:
   POST /api/submit           {species_name} -> submit loaded rules
   POST /api/connect          {url, name} -> connect to a game server
   POST /api/disconnect       -> close the game connection
-  POST /api/preview          {source?, ticks?} -> run 32x32 preview
+  POST /api/preview          {source? | design? | config?, ticks?} -> run 32x32 preview
+  GET  /api/presets          species flowchart words, presets and formations
+  POST /api/compose/check    {design | config} -> {ok, design} checked (an old configuration converted)
+  POST /api/compose/source   {design | config} -> the Python a species flowchart runs as
+  POST /api/compose/apply    {design | config} -> run a species flowchart
   GET  /api/macros           macro words and the built-in macros
   POST /api/select, /api/orders, /api/program, /api/macros/check   real-time command (orders.py)
 
@@ -28,7 +32,8 @@ import numpy as np
 from .macros import builtin_macros, vocabulary
 from .orders import COMMAND_ROUTES, command_route
 from .preview import run_preview_isolated
-from cellgame.species.composer import FORMATIONS, PRESETS, build_source, validate_config
+from cellgame.species.composer import FORMATIONS
+from cellgame.species import flow_design
 from cellgame.shared.profiles import default_color, validate_profile
 from cellgame.shared.chat import validate_chat_text
 from cellgame.shared import WEB_ASSETS
@@ -40,6 +45,11 @@ WORLD_RULE_KEYS = ("reproduce_min_energy", "reproduce_cost", "child_energy", "mo
                    "eat_gain", "bonded_eat_bonus", "attack_cost", "push_cost", "block_attack_cost", "metabolism_interval",
                    "reproduce_enabled")
 
+
+
+def design_of(body: dict):
+    """The species flowchart of a request: a design, or an old composer configuration."""
+    return body["design"] if "design" in body else body.get("config")
 
 class ConsoleServer:
     def __init__(self, state, executor, client, host="127.0.0.1", port=8081):
@@ -73,7 +83,7 @@ class ConsoleServer:
             rules_status = st.rules_status
             controller_type = st.controller_type
             controller_endpoint = st.controller_endpoint
-            composition_config = st.composition_config
+            species_design = st.species_design
             visual_events = list(st.visual_events)
             visual_seq = st.visual_seq
             chat_messages = list(st.chat_messages)
@@ -171,7 +181,7 @@ class ConsoleServer:
             "rules_status": rules_status,
             "controller_type": controller_type,
             "controller_endpoint": controller_endpoint,
-            "composition_config": composition_config,
+            "species_design": species_design,
             "command": st.orders.snapshot(),
         }
 
@@ -243,8 +253,9 @@ class ConsoleServer:
                     self._send(200, json.dumps(
                         {"source": srv.state.custom_rules_source or srv.state.rules_source}))
                 elif self.path == "/api/presets":
-                    self._send(200, json.dumps({"presets": PRESETS, "formations": {
-                        name: sorted([list(cell) for cell in cells]) for name, cells in FORMATIONS.items()}}))
+                    self._send(200, json.dumps({"presets": flow_design.presets(), "vocabulary": flow_design.vocabulary(),
+                                                "formations": {name: sorted([list(cell) for cell in cells])
+                                                               for name, cells in FORMATIONS.items()}}))
                 elif self.path.startswith("/api/species"):
                     from urllib.parse import urlparse, parse_qs
                     name = parse_qs(urlparse(self.path).query).get("name", ["grazer"])[0]
@@ -299,7 +310,7 @@ class ConsoleServer:
                         srv.state.rules_status = "规则已加载"
                         srv.state.controller_type = "自定义代码"
                         srv.state.controller_endpoint = ""
-                        srv.state.composition_config = None
+                        srv.state.species_design = None
                         srv.state.add_log("规则已加载（本地）")
                         self._send(200, json.dumps({"ok": True}))
                     except Exception as e:  # noqa: BLE001 - shown in console
@@ -316,7 +327,7 @@ class ConsoleServer:
                             srv.state.rules_status = "规则已加载"
                             srv.state.controller_type = "自定义代码"
                             srv.state.controller_endpoint = ""
-                            srv.state.composition_config = None
+                            srv.state.species_design = None
                         except Exception as e:  # noqa: BLE001
                             self._send(200, json.dumps(
                                 {"ok": False, "error": str(e)}))
@@ -337,25 +348,31 @@ class ConsoleServer:
                         else:
                             srv.state.queue_submit(source, name)
                         self._send(200, json.dumps({"ok": True}))
+                elif self.path == "/api/compose/check":
+                    try:
+                        self._send(200, json.dumps({"ok": True, "design": flow_design.as_design(design_of(body))}))
+                    except (ValueError, TypeError) as e:
+                        self._send(200, json.dumps({"ok": False, "error": str(e)}))
                 elif self.path == "/api/compose/source":
                     try:
-                        self._send(200, json.dumps({"ok": True, "source": build_source(body.get("config"))}))
+                        source = flow_design.design_source(design_of(body))
+                        self._send(200, json.dumps({"ok": True, "source": source}))
                     except (ValueError, TypeError) as e:
                         self._send(200, json.dumps({"ok": False, "error": str(e)}))
                 elif self.path == "/api/compose/apply":
                     try:
-                        config = validate_config(body.get("config"))
-                        source = build_source(config)
+                        design = flow_design.as_design(design_of(body))
+                        source = flow_design.design_source(design)
                         srv.executor.load(source)
                         with srv.state.lock:
                             srv.state.rules_source = source
-                            srv.state.rules_status = "组合物种已启用"
-                            srv.state.controller_type = "组合模式"
+                            srv.state.rules_status = "物种流程图已启用"
+                            srv.state.controller_type = "流程图"
                             srv.state.controller_endpoint = ""
-                            srv.state.composition_config = config
+                            srv.state.species_design = design
                             srv.state.last_exec_error = None
                             srv.state.last_exec_ms = None
-                        srv.state.add_log("组合物种已启用")
+                        srv.state.add_log("物种流程图已启用")
                         self._send(200, json.dumps({"ok": True}))
                     except Exception as e:
                         self._send(200, json.dumps({"ok": False, "error": str(e)}))
@@ -367,7 +384,7 @@ class ConsoleServer:
                             srv.state.rules_status = "本地模型已启用，等待下一次响应"
                             srv.state.controller_type = "本地模型"
                             srv.state.controller_endpoint = url
-                            srv.state.composition_config = None
+                            srv.state.species_design = None
                             srv.state.last_exec_error = None
                             srv.state.last_exec_ms = None
                         srv.state.add_log("本地模型已启用，等待观察数据")
@@ -481,7 +498,10 @@ class ConsoleServer:
                 elif self.path == "/api/preview":
                     try:
                         ticks = int(body.get("ticks", 200))
-                        source = build_source(body["config"]) if "config" in body else body.get("source") or srv.state.rules_source
+                        if "design" in body or "config" in body:
+                            source = flow_design.design_source(design_of(body))
+                        else:
+                            source = body.get("source") or srv.state.rules_source
                     except Exception as e:
                         self._send(200, json.dumps({"ok": False, "error": str(e)}))
                         return

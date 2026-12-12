@@ -8,8 +8,10 @@ RENDERER_SCRIPTS = {"/world-view.js": "world_view.js", "/world-view-models.js": 
 WEB_ASSETS = {path: (name, "text/javascript; charset=utf-8") for path, name in RENDERER_SCRIPTS.items()}
 WEB_ASSETS["/theme.js"] = ("theme.js", "text/javascript; charset=utf-8")
 WEB_ASSETS["/leaderboard.js"] = ("leaderboard.js", "text/javascript; charset=utf-8")
+WEB_ASSETS["/map-overlay.js"] = ("map_overlay.js", "text/javascript; charset=utf-8")
 WEB_ASSETS["/command.js"] = ("command.js", "text/javascript; charset=utf-8")
 WEB_ASSETS["/flow-model.js"] = ("flow_model.js", "text/javascript; charset=utf-8")
 WEB_ASSETS["/flow-editor.js"] = ("flow_editor.js", "text/javascript; charset=utf-8")
 WEB_ASSETS["/macro-editor.js"] = ("macro_editor.js", "text/javascript; charset=utf-8")
+WEB_ASSETS["/species-editor.js"] = ("species_editor.js", "text/javascript; charset=utf-8")
 WEB_ASSETS["/ui.css"] = ("ui.css", "text/css; charset=utf-8")

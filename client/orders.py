@@ -11,6 +11,10 @@ Everything happens in the client, so the server and the protocol are
 unchanged and still validate every action. Orders need cell ids, which
 every 0.2 server sends with each tick (``observation`` in the batch).
 
+Step and flowchart macros run here; code macros run in a separate process
+with a time limit (macro_worker.py). A code macro that is too slow is
+withdrawn: its cells go back to the species program.
+
 When there is no species program (or it is paused) cells without an order
 keep one reflex: eat the food they stand on.
 """
@@ -22,8 +26,9 @@ import numpy as np
 
 from cellgame.shared.models import INTENTION_DTYPE, Action
 from cellgame.species.runtime import to_intentions, world_size
-from cellgame.species.simple import Cell
 from cellgame.species.units import _per_cell_views
+from .macro_code import code_id, flow_source, make_cell
+from .macro_worker import MacroRunner
 from .macros import Context, evaluate, steps_to_flow, validate_macro
 
 MAX_ORDERS = 32
@@ -124,7 +129,11 @@ class OrderBook:
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
+        self.runner = MacroRunner()
         self.reset()
+
+    def close(self) -> None:
+        self.runner.close()
 
     def reset(self) -> None:
         with self.lock:
@@ -137,6 +146,7 @@ class OrderBook:
             self.size = (256, 256)
             self.tick = 0
             self.next_id = 1
+            self.code_error = None
 
     def set_mode(self, mode: Any) -> None:
         """The server's game mode; anything unknown (an older server) is "mixed"."""
@@ -183,6 +193,11 @@ class OrderBook:
 
     def issue(self, raw_macro: Any, raw_target: Any) -> dict:
         macro = validate_macro(raw_macro)
+        if "code" in macro:
+            try:
+                self.runner.ensure()
+            except (TimeoutError, OSError) as exc:
+                raise ValueError(f"无法启动宏进程：{exc}") from None
         with self.lock:
             self._allow_commands()
             target = parse_target(raw_target, *self.size)
@@ -194,12 +209,14 @@ class OrderBook:
             order = Order(self.next_id, macro, target, self.selection, self.tick)
             self.next_id += 1
             self.orders = (kept + (order,))[-MAX_ORDERS:]
+            self.code_error = None
             return self._snapshot()
 
     def clear_orders(self, scope: str = "selection") -> dict:
         if scope not in ("selection", "all"):
             raise ValueError("未知的清除范围")
         with self.lock:
+            self.code_error = None
             if scope == "all":
                 self.orders = ()
             else:
@@ -264,22 +281,49 @@ class OrderBook:
         views = _per_cell_views(observation, len(cells))
         centres = self._centres(observation)
         constraints, tick = batch.get("constraints") or {}, int(batch.get("tick", 0))
-        neighborhood, env = np.asarray(batch["neighborhood"]), np.asarray(batch["env"])
         rows, taken, released = [], set(), {}
+
+        def record(cid: int, order: Order, index: int, decision: tuple) -> None:
+            if decision[0] == "act":
+                rows.append(decision[1])
+            if decision[0] in ("act", "wait"):
+                taken.add((int(cells[index, 0]), int(cells[index, 1])))
+            elif decision[0] == "release":
+                released.setdefault(order.id, set()).add(cid)
+
+        jobs, coded = [], []
         for i, cid in enumerate(int(c) for c in ids):
             order = assigned.get(cid)
             if order is None:
                 continue
-            cell = Cell(cells[i], neighborhood[i], env[i], constraints, tick, **views[i])
-            decision = evaluate(order.macro, cell, Context(order.target, centres, constraints, tick))
-            if decision[0] == "act":
-                rows.append(decision[1])
-                taken.add((cell.x, cell.y))
-            elif decision[0] == "wait":
-                taken.add((cell.x, cell.y))
-            elif decision[0] == "release":
-                released.setdefault(order.id, set()).add(cid)
+            if "code" in order.macro:
+                jobs.append((i, code_id(order.macro["code"]), list(order.target) if order.target else None))
+                coded.append((cid, order, i))
+                continue
+            cell = make_cell(batch, views, i)
+            record(cid, order, i, evaluate(order.macro, cell, Context(order.target, centres, constraints, tick)))
+        if jobs:
+            for (cid, order, i), decision in zip(coded, self._run_code(batch, jobs, coded, centres)):
+                record(cid, order, i, tuple(decision))
         return rows, taken, released
+
+    def _run_code(self, batch: dict, jobs: list, coded: list, centres: dict) -> list:
+        """Decisions from the macro process. A failed or slow tick withdraws
+        every code order (its cells go back to the program) and says why."""
+        sources = {code_id(o.macro["code"]): o.macro["code"] for _, o, _ in coded}
+        names = {code_id(o.macro["code"]): o.macro["name"] for _, o, _ in coded}
+        try:
+            reply = self.runner.run(batch, jobs, sources, centres)
+        except (TimeoutError, ValueError, OSError, EOFError) as exc:
+            with self.lock:
+                self.orders = tuple(o for o in self.orders if "code" not in o.macro)
+                self.code_error = f"代码宏已撤销：{exc}"
+            return []
+        if reply["errors"]:
+            code, text = next(iter(reply["errors"].items()))
+            with self.lock:
+                self.code_error = f"宏“{names.get(code, '?')}”出错（这些细胞交给物种程序）：{text}"
+        return reply["decisions"]
 
     @staticmethod
     def _centres(observation: dict) -> dict:
@@ -318,17 +362,22 @@ class OrderBook:
             orders.append({"id": order.id, "name": order.macro["name"], "key": order.macro["key"],
                            "target": list(order.target) if order.target else None, "count": len(places),
                            "entities": len(order.group.entities)})
-        return {"available": self.available, "mode": self.mode, "paused": self.paused, "tick": self.tick,
+        return {"available": self.available, "mode": self.mode, "error": self.code_error, "paused": self.paused, "tick": self.tick,
                 "selection": {"count": len(self.selection.cells), "entities": len(self.selection.entities),
                               "cells": selected},
                 "orders": orders, "ordered": ordered}
 
 
 def check_macro(raw: Any, form: Any = None) -> dict:
-    """A normalized macro; with form "flow" a step macro comes back as its flowchart."""
-    if form not in (None, "flow"):
-        raise ValueError('as 须为 "flow" 或不填')
+    """A normalized macro; with form "flow" a step macro comes back as its
+    flowchart, with form "code" any step or flowchart macro as its code."""
+    if form not in (None, "flow", "code"):
+        raise ValueError('as 须为 "flow"、"code" 或不填')
     macro = validate_macro(raw)
+    if form == "code" and "code" not in macro:
+        return validate_macro({"name": macro["name"], "key": macro["key"], "code": flow_source(macro)})
+    if form == "flow" and "code" in macro:
+        raise ValueError("代码宏不能转回流程图")
     if form == "flow" and "steps" in macro:
         flow = {k: v for k, v in macro.items() if k != "steps"}
         flow["flow"] = steps_to_flow(macro)
@@ -346,7 +395,7 @@ def command_route(path: str, body: dict, book: OrderBook) -> dict:
                        or {all: true} or {clear: true}
     POST /api/orders   {macro: {…}, target: [x, y] | null}  or  {clear: "selection" | "all"}
     POST /api/program  {paused: bool}   pause the species program (manual play)
-    POST /api/macros/check {macro, as?: "flow"}  -> {macro: normalized}, as a flowchart if asked
+    POST /api/macros/check {macro, as?: "flow" | "code"}  -> {macro: normalized}, as a flowchart or code if asked
     Returns {"command": snapshot}, or {"macro": …} for the check.
     """
     if path == "/api/macros/check":

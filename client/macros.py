@@ -30,12 +30,16 @@ action ("do") is taken when possible, otherwise the cell follows "else". An
 arrow that is missing means: let the species program decide. Arrows may meet
 but never loop. Nodes may carry "x" and "y" for the editor's layout. Every
 step macro has an exact flowchart (``steps_to_flow``).
+
+A macro may also be Python: ``{"name", "key", "code": source}`` defining
+``macro(cell, m)``, where ``m`` has the same words as methods. Every step or
+flowchart macro has an exact code form; see macro_code.py.
 """
-import math
-import re
 from dataclasses import dataclass
 from typing import Any
 
+from cellgame.shared import flowgraph
+from cellgame.shared.flowgraph import Spec, Words, exits as _exits, reachable
 from cellgame.shared.models import ARMOR_TYPE, FAUNA_TOUGHNESS
 
 Macro = dict[str, Any]
@@ -47,16 +51,6 @@ MAX_CONDITIONS = 4
 MAX_NAME = 24
 MACRO_KEYS = "ABCDEFGHIJKLMNOPQRTUVWXYZ0123456789"  # S stops orders
 MAX_NODES = 96          # a 16-step macro with 4 conditions a step is 80 boxes
-NODE_ID = re.compile(r"[A-Za-z0-9_-]{1,16}")
-LAYOUT_LIMIT = 100000   # editor coordinates
-
-
-@dataclass(frozen=True)
-class Spec:
-    label: str
-    value: tuple | None = None   # (default, minimum, maximum) when the word takes a number
-    target: bool = False         # needs the order's target point
-
 
 CONDITIONS = {
     "food_here": Spec("脚下有食物"),
@@ -88,6 +82,8 @@ ACTIONS = {
     "program": Spec("交给物种程序"),
     "release": Spec("完成，交还程序"),
 }
+DECISIONS = ("wait", "program", "release")
+WORDS = Words(CONDITIONS, ACTIONS, frozenset(DECISIONS), MAX_NODES)
 
 
 def _step(action: str, *conditions: dict) -> dict:
@@ -146,30 +142,8 @@ BUILTIN_MACROS = (
 )
 
 
-def _int(value: Any, low: int, high: int, what: str) -> int:
-    if type(value) is not int or not low <= value <= high:
-        raise ValueError(f"{what}须为 {low}–{high} 的整数")
-    return value
-
-
 def _condition(raw: Any) -> dict:
-    if not isinstance(raw, dict) or not set(raw) <= {"if", "value", "not"}:
-        raise ValueError("条件须为 {\"if\": 名称, \"value\": 数值, \"not\": 布尔}")
-    spec = CONDITIONS.get(raw.get("if"))
-    if spec is None:
-        raise ValueError(f"未知条件：{raw.get('if')}")
-    negate = raw.get("not", False)
-    if type(negate) is not bool:
-        raise ValueError("条件的 not 须为 true 或 false")
-    out = {"if": raw["if"]}
-    if spec.value is not None:
-        default, low, high = spec.value
-        out["value"] = _int(raw.get("value", default), low, high, f"“{spec.label}”的数值")
-    elif "value" in raw:
-        raise ValueError(f"条件“{spec.label}”不带数值")
-    if negate:
-        out["not"] = True
-    return out
+    return flowgraph.condition_of(raw, WORDS)
 
 
 def _step_of(raw: Any) -> dict:
@@ -185,7 +159,11 @@ def _step_of(raw: Any) -> dict:
 
 def needs_target(macro: Macro) -> bool:
     """True when a box a cell can reach reads the target point (steps after an
-    unconditional wait, program or release are never reached)."""
+    unconditional wait, program or release are never reached). Code reads
+    the target when it names m.target or a box that uses it."""
+    if "code" in macro:
+        from .macro_code import uses_target
+        return uses_target(macro["code"])
     flow = macro["flow"] if "flow" in macro else steps_to_flow(macro)
     nodes = {n["id"]: n for n in flow["nodes"]}
     return any(CONDITIONS[nodes[i]["if"]].target if "if" in nodes[i] else ACTIONS[nodes[i]["do"]].target
@@ -194,107 +172,9 @@ def needs_target(macro: Macro) -> bool:
 
 # ── flowcharts ──────────────────────────────────────────────────────────────
 
-EXITS = {"if": ("yes", "no"), "do": ("else",)}
-
-
-def _layout(raw: dict, out: dict) -> None:
-    for axis in ("x", "y"):
-        if axis not in raw:
-            continue
-        value = raw[axis]
-        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-            raise ValueError("方块的位置须为数字")
-        out[axis] = max(-LAYOUT_LIMIT, min(LAYOUT_LIMIT, int(round(value))))
-
-
-def _node_of(raw: Any) -> dict:
-    if not isinstance(raw, dict) or not isinstance(raw.get("id"), str) or not NODE_ID.fullmatch(raw["id"]):
-        raise ValueError("每个方块须有 1–16 个字母、数字、_ 或 - 组成的 id")
-    if ("if" in raw) == ("do" in raw):
-        raise ValueError("方块须是一个判断（if）或一个动作（do）")
-    kind = "if" if "if" in raw else "do"
-    exits = EXITS[kind]
-    words = ("if", "value", "not") if kind == "if" else ("do",)
-    if not set(raw) <= {"id", "x", "y", *exits, *words}:
-        raise ValueError(f"方块 {raw['id']} 有多余的字段")
-    if kind == "if":
-        node = {"id": raw["id"], **_condition({k: raw[k] for k in words if k in raw})}
-    elif raw["do"] in ACTIONS:
-        node = {"id": raw["id"], "do": raw["do"]}
-    else:
-        raise ValueError(f"未知动作：{raw['do']}")
-    for name in exits:
-        target = raw.get(name)
-        if target is not None and not isinstance(target, str):
-            raise ValueError(f"方块 {raw['id']} 的箭头须指向一个方块 id")
-        if target is not None and not (kind == "do" and raw["do"] in DECISIONS):
-            node[name] = target   # wait, program and release always happen: no "else"
-    _layout(raw, node)
-    return node
-
-
-def _exits(node: dict) -> list:
-    return [node[k] for k in ("yes", "no", "else") if node.get(k) is not None]
-
-
-def _check_acyclic(nodes: dict) -> None:
-    """ValueError when some arrows form a loop (depth-first, no recursion)."""
-    done: set = set()
-    for root in nodes:
-        if root in done:
-            continue
-        path, stack = {root}, [(root, iter(_exits(nodes[root])))]
-        while stack:
-            node_id, children = stack[-1]
-            child = next(children, None)
-            if child is None:
-                done.add(node_id)
-                path.discard(node_id)
-                stack.pop()
-            elif child in path:
-                raise ValueError("流程图不能有回路：箭头不能连回前面的方块")
-            elif child not in done:
-                path.add(child)
-                stack.append((child, iter(_exits(nodes[child]))))
-
-
 def validate_flow(raw: Any) -> dict:
     """A normalized copy of a flowchart, or ValueError with a Chinese message."""
-    if not isinstance(raw, dict) or not set(raw) <= {"start", "nodes", "x", "y"}:
-        raise ValueError('流程图须为 {"start": 方块 id, "nodes": [方块…]}')
-    items = raw.get("nodes", [])
-    if not isinstance(items, list) or len(items) > MAX_NODES:
-        raise ValueError(f"流程图最多 {MAX_NODES} 个方块")
-    nodes: dict = {}
-    for item in items:
-        node = _node_of(item)
-        if node["id"] in nodes:
-            raise ValueError(f"方块 id 重复：{node['id']}")
-        nodes[node["id"]] = node
-    start = raw.get("start")
-    if start is not None and not isinstance(start, str):
-        raise ValueError("开始的箭头须指向一个方块 id")
-    for source, target in [("开始", start), *((n["id"], t) for n in nodes.values() for t in _exits(n))]:
-        if target is not None and target not in nodes:
-            raise ValueError(f"{source} 的箭头指向不存在的方块 {target}")
-    _check_acyclic(nodes)
-    flow = {"start": start, "nodes": list(nodes.values())}
-    _layout(raw, flow)
-    return flow
-
-
-def reachable(flow: dict) -> list:
-    """Ids of the boxes a cell can reach from the start."""
-    nodes = {n["id"]: n for n in flow["nodes"]}
-    seen: list = []
-    todo = [flow.get("start")]
-    while todo:
-        node_id = todo.pop()
-        if node_id is None or node_id in seen or node_id not in nodes:
-            continue
-        seen.append(node_id)
-        todo.extend(reversed(_exits(nodes[node_id])))
-    return seen
+    return flowgraph.validate_flow(raw, WORDS)
 
 
 def steps_to_flow(macro: Macro) -> dict:
@@ -329,10 +209,13 @@ def validate_macro(raw: Any) -> Macro:
     key = raw.get("key", "")
     if not isinstance(key, str) or (key and (len(key) != 1 or key.upper() not in MACRO_KEYS)):
         raise ValueError("快捷键须为一个字母或数字（S 留给“交还程序”）")
-    if ("steps" in raw) == ("flow" in raw):
-        raise ValueError("宏须有 steps（步骤）或 flow（流程图）其中之一")
+    if sum(form in raw for form in ("steps", "flow", "code")) != 1:
+        raise ValueError("宏须有 steps（步骤）、flow（流程图）或 code（代码）其中之一")
     macro: Macro = {"name": name.strip(), "key": key.upper()}
-    if "flow" in raw:
+    if "code" in raw:
+        from .macro_code import check_code
+        macro["code"] = check_code(raw["code"])
+    elif "flow" in raw:
         macro["flow"] = validate_flow(raw["flow"])
     else:
         steps = raw.get("steps")
@@ -347,13 +230,7 @@ def validate_macro(raw: Any) -> Macro:
 
 def vocabulary() -> dict:
     """The words a macro may use, for editors."""
-    def entry(name: str, spec: Spec) -> dict:
-        out = {"id": name, "label": spec.label, "target": spec.target}
-        if spec.value is not None:
-            out["value"] = {"default": spec.value[0], "min": spec.value[1], "max": spec.value[2]}
-        return out
-    return {"conditions": [entry(n, s) for n, s in CONDITIONS.items()],
-            "actions": [entry(n, s) for n, s in ACTIONS.items()]}
+    return flowgraph.vocabulary(WORDS)
 
 
 # ── evaluation ──────────────────────────────────────────────────────────────
@@ -528,8 +405,6 @@ def _act(action: str, look: _Look) -> list | None:
     raise ValueError(f"未知动作：{action}")
 
 
-DECISIONS = ("wait", "program", "release")
-
 
 def _walk(flow: dict, look: _Look) -> Decision:
     nodes = {n["id"]: n for n in flow["nodes"]}
@@ -551,6 +426,8 @@ def _walk(flow: dict, look: _Look) -> Decision:
 
 def evaluate(macro: Macro, cell: Any, ctx: Context) -> Decision:
     """("act", row) for a move, or ("wait",), ("program",) or ("release",)."""
+    if "code" in macro:
+        raise ValueError("代码宏在宏进程里运行（macro_worker.py）")
     look = _Look(cell, ctx)
     if "flow" in macro:
         return _walk(macro["flow"], look)

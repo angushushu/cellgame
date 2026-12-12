@@ -342,6 +342,18 @@ html.flow-open{overflow:hidden}
 .flow-status strong{color:var(--text)}.flow-status .error{color:var(--danger)}
 .flow-ghost{position:fixed;z-index:60;pointer-events:none;transform:translate(-50%,-50%);padding:6px 10px;background:var(--text);color:var(--bg);font-size:12px}
 @media (max-width:760px){.flow-main{grid-template-columns:150px minmax(0,1fr)}.flow-json{display:none}}
+/* the species tab's step list: one line per box, click to edit it */
+.flow-outline{list-style:none;margin:6px 0 4px;padding:0;border:1px solid var(--line-2);counter-reset:none}
+.flow-outline li+li{border-top:1px solid var(--line)}
+.flow-step{display:grid;grid-template-columns:28px minmax(0,1fr) auto;align-items:baseline;gap:8px;width:100%;padding:6px 10px;
+  border:0;background:transparent;color:var(--text);font-size:12.5px;text-align:left;cursor:pointer}
+.flow-step:hover,.flow-step:focus-visible{background:var(--raised);outline:none}
+.flow-step .no{font:11px var(--mono);color:var(--dim)}
+.flow-step .what{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.flow-step[data-kind=if] .what{font-weight:600}
+.flow-step .then{font:11px var(--mono);color:var(--muted);white-space:nowrap}
+.flow-outline .flow-start{padding:6px 10px;font:600 11px var(--mono);background:var(--text);color:var(--bg)}
+.flow-outline .flow-loose{padding:6px 10px;font-size:12px;color:var(--muted)}
 
 /* ── hover card for organisms ────────────────────────── */
 .organism-tooltip{position:fixed;z-index:100;max-width:250px;padding:10px 12px;background:var(--surface);border:1px solid var(--line-3);
@@ -354,3 +366,57 @@ html.flow-open{overflow:hidden}
   .panel{padding:14px}.grid2,.form-grid{grid-template-columns:1fr}.toolbar .hint{display:none}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation:none!important;scroll-behavior:auto!important}}
+
+/* ── map overlay: chat (bottom left), scoreboard (top right), Tab player list ── */
+.map-frame .map-hud{right:232px}
+.overlay-chat{position:absolute;left:10px;bottom:10px;z-index:4;width:min(440px,calc(100% - 20px));display:flex;flex-direction:column;
+  align-items:flex-start;gap:4px;pointer-events:none}
+.overlay-log{list-style:none;margin:0;padding:0;max-height:200px;overflow:hidden;display:flex;flex-direction:column;gap:2px;width:100%}
+.overlay-line{align-self:flex-start;max-width:100%;padding:2px 7px;background:var(--hud);font-size:12.5px;line-height:1.45;color:var(--text);
+  overflow-wrap:anywhere;transition:opacity 1.2s linear}
+.overlay-line.fading{opacity:0}
+.overlay-line strong{margin-right:6px;font-weight:600}
+.overlay-line time{margin-right:7px;font:10.5px var(--mono);color:var(--dim)}
+.overlay-line.system{color:var(--dim);font-style:normal}
+.overlay-compose,.overlay-status{display:none}
+.overlay-chat.open{pointer-events:auto}
+.overlay-chat.open .overlay-log{max-height:min(260px,45vh);overflow-y:auto;padding:6px;background:var(--hud);border:1px solid var(--line-2)}
+.overlay-chat.open .overlay-line{background:none;padding:1px 0}
+.overlay-chat.open .overlay-compose{display:flex;width:100%}
+.overlay-compose input{flex:1;min-width:0;background:var(--surface);border:1px solid var(--line-3)}
+.overlay-chat.open .overlay-status{display:block;margin:0;min-height:14px;font-size:11px;color:var(--dim)}
+.overlay-status.error{color:var(--danger)}
+.overlay-hint{pointer-events:auto;padding:2px 7px;background:var(--hud);border:1px solid var(--line-2);font:10.5px var(--mono);color:var(--dim);
+  cursor:pointer;opacity:.7}
+.overlay-hint:hover,.overlay-hint:focus-visible{opacity:1;color:var(--text)}
+.overlay-chat.open .overlay-hint{display:none}
+.overlay-score{position:absolute;top:10px;right:10px;z-index:4;width:212px;background:var(--hud);border:1px solid var(--line-2);
+  backdrop-filter:blur(6px);font-size:12px}
+.overlay-score-head{display:flex;width:100%;align-items:baseline;justify-content:space-between;gap:8px;padding:5px 9px;
+  border:0;border-bottom:1px solid var(--line-2);background:none;color:var(--text);font:600 11.5px var(--sans);cursor:pointer;text-align:left}
+.overlay-score.compact .overlay-score-head{border-bottom:0}
+.overlay-score-head b{font:600 12px var(--mono)}
+.overlay-score-head .key{font:500 10px var(--mono);color:var(--dim);border:1px solid var(--line-2);padding:0 4px}
+.overlay-score-rows{list-style:none;margin:0;padding:3px 0}
+.overlay-score-rows li{display:grid;grid-template-columns:18px 10px 1fr auto;align-items:center;gap:6px;padding:2px 9px;color:var(--muted)}
+.overlay-score-rows .rank{font:10.5px var(--mono);color:var(--dim);text-align:right}
+.overlay-score-rows .name{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.overlay-score-rows b{font:600 12px var(--mono);color:var(--text);font-variant-numeric:tabular-nums}
+.overlay-score-rows li.own{color:var(--text);box-shadow:inset 3px 0 0 var(--text);font-weight:600}
+.overlay-score-rows li.extinct{opacity:.5}
+.overlay-score-rows li.empty{display:block;color:var(--dim)}
+.overlay-list{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);z-index:6;width:min(560px,calc(100% - 40px));max-height:calc(100% - 40px);
+  display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line-3);box-shadow:var(--shadow)}
+.overlay-list-head{display:flex;align-items:center;justify-content:space-between;padding:8px 12px;border-bottom:1px solid var(--line)}
+.overlay-list-body{padding:10px 12px;overflow:auto}
+.board th.objective,.board td.objective{color:var(--text);font-weight:600}
+@media(max-width:640px){.overlay-score{width:160px}.map-frame .map-hud{right:180px}}
+
+/* code macro dialog (macro_editor.js) */
+.head-tools{display:inline-flex;gap:6px}
+.code-main{display:grid;grid-template-columns:minmax(0,1fr) 320px;min-height:0}
+.code-dialog .code-text{height:100%;min-height:0;border:0;border-right:1px solid var(--line-2);padding:16px 20px;font:13px/1.7 var(--mono);resize:none}
+.code-dialog .code-help{border-right:0;border-left:0}
+.code-word{display:grid;gap:1px;padding:4px 0;border-bottom:1px solid var(--line-2);font-size:11.5px;color:var(--muted)}
+.code-word code{font:12px var(--mono);color:var(--text);word-break:break-all}
+@media (max-width:760px){.code-main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) 200px}}

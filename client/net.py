@@ -33,6 +33,8 @@ except ImportError:  # websockets < 13
 
 LEADERBOARD_ROWS = 50
 LEADERBOARD_NUMBERS = ("rank", "player_id", "cells", "peak", "kills", "alive_ticks")
+# Older servers send no objective: they rank by cells.
+SCOREBOARD_FIELDS = {"cells": "cells", "peak": "peak", "kills": "kills", "alive": "alive_ticks"}
 
 
 MODE_LOG = {"mixed": "混合模式：物种程序和实时指挥都可用", "auto": "自动模式：只由物种程序控制",
@@ -57,7 +59,10 @@ def read_leaderboard(payload):
         record = records.get(key)
         ok = isinstance(record, dict) and isinstance(record.get("name"), str) and type(record.get("value")) is int
         best[key] = {"name": record["name"][:40], "value": record["value"]} if ok else None
-    return {"tick": payload["tick"], "entries": rows, "records": best}
+    objective = payload.get("objective") if payload.get("objective") in SCOREBOARD_FIELDS else "cells"
+    title = payload.get("title") if isinstance(payload.get("title"), str) else None
+    return {"tick": payload["tick"], "objective": objective, "field": SCOREBOARD_FIELDS[objective],
+            "title": (title or "")[:24] or None, "entries": rows, "records": best}
 
 
 class ClientState:
@@ -89,7 +94,7 @@ class ClientState:
         self.rules_status = "未加载规则"
         self.controller_type = "未设置"
         self.controller_endpoint = ""
-        self.composition_config = None
+        self.species_design = None
         self.last_sense_tick = -1
         self.last_sense_cells = 0
         self.constraints = {}      # world rules from the latest observation

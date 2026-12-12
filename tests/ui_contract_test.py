@@ -66,7 +66,8 @@ def check(path, client=False):
         assert page.editor_in_hidden_tab, "the code editor starts in the hidden IDE tab"
         assert 'role="tablist"' in html and "function showDesignTab(" in script
         assert 'id="behaviorPanel"' in html and 'id="generatedCode"' in html
-        assert all("b-" + action in page.ids for action in ("eat", "reproduce", "attack", "defend", "move"))
+        assert {"presets", "speciesOutline", "speciesSettings", "speciesDialog", "flowDialog", "macroCodeDialog"} <= set(page.ids)
+        assert '<script src="/species-editor.js">' in html and "new CellSpeciesEditor.SpeciesEditor(" in script
         assert "serviceUrl" in page.ids and "previewBtn" in page.ids
     else:
         function = re.search(r"function buildLaunchCommand\(\)\{[^\n]+\}", script)
@@ -77,7 +78,7 @@ def check(path, client=False):
             "worldGoRules": {"value": "off"}, "worldSeed": {"value": "12"}, "worldPort": {"value": "8766"},
             "worldHttpPort": {"value": "8082"}, "worldSpeed": {"value": "fast"}, "worldSize": {"value": "384"},
             "worldSpawnMode": {"value": "near"}, "worldSpawnDistance": {"value": "30"}, "worldSpawnRadius": {"value": "24"},
-            "worldSpawnX": {"value": ""}, "worldSpawnY": {"value": ""}, "worldLeaderboard": {"value": "off"},
+            "worldSpawnX": {"value": ""}, "worldSpawnY": {"value": ""}, "worldScoreboard": {"value": "off"},
             "worldGameMode": {"value": "manual"},
             "worldBondedEatBonus": {"value": "2"},
             "worldPreset": {"value": "lush"}, "setupMessage": {}, "launchCommand": {},
@@ -90,11 +91,11 @@ def check(path, client=False):
         }
         js = ("const nodes=" + json.dumps(values) + "; const $=id=>nodes[id]; "
               + helpers.group(0) + play.group(0) + ";" + function.group(0) + "; buildLaunchCommand(); "
-              + "if (!nodes.launchCommand.textContent.includes('cellgame server --world-preset lush --game-speed fast --world-size 384 --seed 12 --port 8766 --http-port 8082 --game-mode manual --spawn-mode near --spawn-distance 30 --leaderboard off')) throw Error('bad command: '+nodes.launchCommand.textContent);"
+              + "if (!nodes.launchCommand.textContent.includes('cellgame server --world-preset lush --game-speed fast --world-size 384 --seed 12 --port 8766 --http-port 8082 --game-mode manual --spawn-mode near --spawn-distance 30 --scoreboard off')) throw Error('bad command: '+nodes.launchCommand.textContent);"
               + "nodes.worldGameMode.value='creative'; buildLaunchCommand(); if (!nodes.launchCommand.hidden) throw Error('unknown game mode accepted'); nodes.worldGameMode.value='manual';"
               + "if (!nodes.launchCommand.textContent.includes('--bonded-eat-bonus 2')) throw Error('missing bonded bonus');"
               + "nodes.worldSpawnMode.value='point'; nodes.worldSpawnX.value='20'; buildLaunchCommand();"
-              + "if (!nodes.launchCommand.textContent.includes('--spawn-mode point --spawn-radius 24 --spawn-x 20 --leaderboard off')) throw Error('bad point spawn: '+nodes.launchCommand.textContent);"
+              + "if (!nodes.launchCommand.textContent.includes('--spawn-mode point --spawn-radius 24 --spawn-x 20 --scoreboard off')) throw Error('bad point spawn: '+nodes.launchCommand.textContent);"
               + "nodes.worldSpawnX.value='600'; buildLaunchCommand();"
               + "if (!nodes.launchCommand.hidden) throw Error('spawn point outside the map accepted');"
               + "nodes.worldSpawnMode.value='near'; nodes.worldSpawnX.value='';"

@@ -83,11 +83,12 @@ def main():
             assert not state.get('last_exec_error'), state.get('last_exec_error')
             page = request('http://127.0.0.1:18967/').decode('utf8')
             # Stable element ids, not wording: the console text changes between versions.
-            assert '物种实验室' in page and 'id="effectsBtn"' in page and 'id="chatLog"' in page and 'id="world"' in page
+            assert '物种实验室' in page and 'id="effectsBtn"' in page and '/map-overlay.js' in page and 'id="world"' in page
             sent = json.loads(request('http://127.0.0.1:18967/api/chat', {'text':'packaging test'}))
             assert sent.get('ok'), sent
             wait_json('http://127.0.0.1:18967/api/state', lambda s: any(m.get('text') == 'packaging test' for m in s.get('chat_messages', [])))
             assert b'WorldView' in request('http://127.0.0.1:18967/world-view.js')
+            assert b'MapOverlay' in request('http://127.0.0.1:18967/map-overlay.js')
             assert b'[data-theme=light]' in request('http://127.0.0.1:18967/ui.css')
             assert b'cellgame:theme' in request('http://127.0.0.1:18967/theme.js')
             assert 'decide_cell' in json.loads(request('http://127.0.0.1:18967/api/species?name=cooperative'))['source']

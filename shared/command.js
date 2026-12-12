@@ -265,6 +265,10 @@
     update(state) {
       if (!state || !state.command) return;
       this.snapshot = state.command;
+      /* A code macro that failed or was withdrawn says so once. */
+      const error = state.command.error || null;
+      if (error && error !== this.lastError) { this.note = error; this.noteError = true; }
+      this.lastError = error;
       this.syncButtons();
       this.renderBar();
       this.view.render();
