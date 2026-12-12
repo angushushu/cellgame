@@ -1,13 +1,14 @@
-/* CellGame flowchart editor for command macros (the species lab's "指挥宏").
+/* CellGame flowchart editor, for command macros (the species lab's "指挥宏")
+ * and for species themselves (its "流程图" tab).
  *
- * A macro drawn as boxes and arrows: a cell enters at 开始, a question box
- * (判断) leaves by 是 or 否, an action box (动作) is done when possible and
- * otherwise leaves by 做不到. An exit without an arrow hands the cell to the
- * species program. Boxes come from the palette (drag them onto the canvas,
- * or click one to attach it below the selected box); arrows are dragged from
- * an exit onto another box. Arrows may meet but never loop. The result is the
- * "flow" form of client/macros.py, checked by the client before saving.
- * The graph itself (layout, loops, conversion) is /flow-model.js. Served at
+ * Boxes and arrows: a cell enters at 开始, a question box (判断) leaves by
+ * 是 or 否, an action box (动作) is done when possible and otherwise leaves
+ * by 做不到. What an exit without an arrow means depends on the use (a macro
+ * hands the cell to the species program, a species waits). Boxes come from
+ * the palette (drag them onto the canvas, or click one to attach it below the
+ * selected box); arrows are dragged from an exit onto another box. Arrows
+ * may meet but never loop. The result is the "flow" form of
+ * shared/flowgraph.py, checked by the client before saving. The graph itself (layout, loops, conversion) is /flow-model.js. Served at
  * /flow-editor.js.
  */
 (function (root) {
@@ -42,9 +43,12 @@
   function label(word) { return word.label + (word.target ? '＊' : ''); }
 
   class FlowEditor {
-    /* options: {host, save(macro) -> Promise<{ok, error?}>, convert(raw) -> Promise<macro>, keys(current) -> [[value, text]…]} */
+    /* options: {host, save(doc) -> Promise<{ok, error?}>, convert(raw) -> Promise<doc>,
+       keys(current) -> [[value, text]…], title?, fields? (name and hotkey), saveLabel?,
+       freeExit? (what an exit with no arrow does), targets? (words may need a target)} */
     constructor(options) {
-      Object.assign(this, options);
+      Object.assign(this, {title: '流程图宏', fields: true, saveLabel: '保存宏', freeExit: '交给物种程序',
+        targets: true, base: {}}, options);
       this.words = {conditions: [], actions: []};
       this.model = null;
       this.view = {x: 0, y: 0, s: 1};
@@ -74,13 +78,14 @@
       this.keySelect = el('select');
       this.keySelect.setAttribute('aria-label', '快捷键');
       this.cancelButton = button('取消', 'btn small', '不保存，关闭编辑器', () => this.cancel());
-      top.append(el('strong', 'flow-title', '流程图宏'), this.labeled('名字', this.nameInput), this.labeled('快捷键', this.keySelect),
-        el('span', 'flow-spacer'),
+      top.append(el('strong', 'flow-title', this.title));
+      if (this.fields) top.append(this.labeled('名字', this.nameInput), this.labeled('快捷键', this.keySelect));
+      top.append(el('span', 'flow-spacer'),
         button('撤销', 'btn small ghost', 'Ctrl+Z', () => this.undo()), button('重做', 'btn small ghost', 'Ctrl+Y', () => this.redo()),
         button('整理', 'btn small', '自动排列所有方块', () => this.change(() => arrange(this.model), true)),
         button('适应', 'btn small', '让整张图出现在画布里', () => this.fit()),
-        this.jsonButton = button('JSON', 'btn small', '查看或粘贴宏的 JSON', () => this.toggleJson()),
-        this.cancelButton, button('保存宏', 'btn small primary', '', () => this.saveClick()));
+        this.jsonButton = button('JSON', 'btn small', '查看或粘贴 JSON', () => this.toggleJson()),
+        this.cancelButton, button(this.saveLabel, 'btn small primary', '', () => this.saveClick()));
       const main = el('div', 'flow-main');
       this.palette = el('aside', 'flow-palette');
       this.canvas = el('div', 'flow-canvas');
@@ -94,7 +99,7 @@
       this.jsonPanel.hidden = true;
       this.jsonText = el('textarea');
       this.jsonText.spellcheck = false;
-      this.jsonText.setAttribute('aria-label', '宏的 JSON');
+      this.jsonText.setAttribute('aria-label', this.title + '的 JSON');
       this.jsonPanel.append(el('strong', '', 'JSON'), this.jsonText, button('从 JSON 读取', 'btn small', '用上面的文本替换整张图', () => this.readJson()));
       main.append(this.palette, this.canvas, this.jsonPanel);
       this.status = el('div', 'flow-status');
@@ -121,16 +126,19 @@
           this.palette.append(item);
         }
       }
-      this.palette.append(el('p', 'flow-help', '从方块下方的“是 / 否 / 做不到”拖出箭头，连到另一个方块。没连线的出口交给物种程序。' +
-        'Delete 删除选中的方块或箭头，Ctrl+Z 撤销，滚轮缩放，拖动空白处平移。带＊的要在下令时点选目标。'));
+      this.palette.append(el('p', 'flow-help', '从方块下方的“是 / 否 / 做不到”拖出箭头，连到另一个方块。没连线的出口' + this.freeExit + '。' +
+        'Delete 删除选中的方块或箭头，Ctrl+Z 撤销，滚轮缩放，拖动空白处平移。' + (this.targets ? '带＊的要在下令时点选目标。' : '')));
     }
 
     /* ── open / close / save ─────────────────────────────────────────── */
-    open(macro) {
-      this.model = fromFlow(macro.flow);
-      this.nameInput.value = macro.name || '';
-      this.keySelect.replaceChildren(...this.keys(macro.key || '').map(([v, t]) => { const o = el('option', '', t); o.value = v; return o; }));
-      this.keySelect.value = macro.key || '';
+    open(doc) {
+      this.model = fromFlow(doc.flow);
+      this.base = doc;
+      if (this.fields) {
+        this.nameInput.value = doc.name || '';
+        this.keySelect.replaceChildren(...this.keys(doc.key || '').map(([v, t]) => { const o = el('option', '', t); o.value = v; return o; }));
+        this.keySelect.value = doc.key || '';
+      }
       this.past = [];
       this.future = [];
       this.selected = null;
@@ -140,6 +148,15 @@
       root.document.documentElement.classList.add('flow-open');
       this.render();
       this.fit(READABLE);
+    }
+
+    /* Select a box and bring it into view, e.g. right after open(). */
+    focusNode(id) {
+      const node = find(this.model, id);
+      if (!node) return;
+      this.selected = {node: id};
+      this.highlight();
+      this.reveal(node);
     }
 
     close() {
@@ -160,12 +177,15 @@
       this.close();
     }
 
-    macro() { return {name: this.nameInput.value, key: this.keySelect.value, flow: toFlow(this.model)}; }
+    document() {
+      const flow = toFlow(this.model);
+      return this.fields ? {name: this.nameInput.value, key: this.keySelect.value, flow} : {...this.base, flow};
+    }
 
     async saveClick() {
       this.say('正在检查…');
       let result;
-      try { result = await this.save(this.macro()); } catch (error) { result = {ok: false, error: '客户端未响应：' + error.message}; }
+      try { result = await this.save(this.document()); } catch (error) { result = {ok: false, error: '客户端未响应：' + error.message}; }
       if (result.ok) this.close();
       else this.say(result.error, true);
     }
@@ -176,17 +196,20 @@
       this.renderJson();
     }
 
-    renderJson() { if (!this.jsonPanel.hidden) this.jsonText.value = JSON.stringify(this.macro(), null, 2); }
+    renderJson() { if (!this.jsonPanel.hidden) this.jsonText.value = JSON.stringify(this.document(), null, 2); }
 
     async readJson() {
       let raw;
       try { raw = JSON.parse(this.jsonText.value); } catch (error) { this.say('JSON 无法读取：' + error.message, true); return; }
       try {
-        const macro = await this.convert(raw);
+        const doc = await this.convert(raw);
         this.commit();
-        this.model = fromFlow(macro.flow);
-        this.nameInput.value = macro.name;
-        if ([...this.keySelect.options].some(o => o.value === macro.key)) this.keySelect.value = macro.key;
+        this.model = fromFlow(doc.flow);
+        this.base = doc;
+        if (this.fields) {
+          this.nameInput.value = doc.name;
+          if ([...this.keySelect.options].some(o => o.value === doc.key)) this.keySelect.value = doc.key;
+        }
         this.render();
         this.fit();
         this.say('已从 JSON 读取。');
@@ -229,10 +252,9 @@
 
     makeNode(kind, word, x, y) {
       const node = {id: this.newId()};
-      if (kind === 'if') {
-        node.if = word.id;
-        if (word.value) node.value = word.value.default;
-      } else node.do = word.id;
+      if (kind === 'if') node.if = word.id;
+      else node.do = word.id;
+      if (word.value) node.value = word.value.default;
       node.x = snap(x);
       node.y = snap(y);
       return node;
@@ -341,29 +363,34 @@
         n.if = v;
         if (word && word.value) n.value = word.value.default; else delete n.value;
       }), '条件'));
-      const word = this.word('conditions', n.if);
-      if (word && word.value) {
-        const input = el('input');
-        input.type = 'number';
-        input.min = word.value.min;
-        input.max = word.value.max;
-        input.value = n.value != null ? n.value : word.value.default;
-        input.setAttribute('aria-label', '数值');
-        input.addEventListener('change', () => this.change(() => {
-          n.value = Math.max(word.value.min, Math.min(word.value.max, Math.round(Number(input.value) || 0)));
-        }));
-        body.append(input);
-      }
+      this.valueInput(body, n, this.word('conditions', n.if));
       return body;
     }
 
     actionBody(n) {
       const body = el('div', 'flow-body');
       body.append(this.select(this.words.actions, n.do, v => this.change(() => {
+        const word = this.word('actions', v);
         n.do = v;
-        if (TERMINAL.has(v)) delete n.else;
+        if (word && word.value) n.value = word.value.default; else delete n.value;
+        if (TERMINAL.has(v) || (word && word.terminal)) delete n.else;
       }), '动作'));
+      this.valueInput(body, n, this.word('actions', n.do));
       return body;
+    }
+
+    valueInput(body, n, word) {
+      if (!word || !word.value) return;
+      const input = el('input');
+      input.type = 'number';
+      input.min = word.value.min;
+      input.max = word.value.max;
+      input.value = n.value != null ? n.value : word.value.default;
+      input.setAttribute('aria-label', '数值');
+      input.addEventListener('change', () => this.change(() => {
+        n.value = Math.max(word.value.min, Math.min(word.value.max, Math.round(Number(input.value) || 0)));
+      }));
+      body.append(input);
     }
 
     renderEdges() {
@@ -406,9 +433,10 @@
         const word = 'if' in n ? this.word('conditions', n.if) : this.word('actions', n.do);
         if (word && word.target) needsTarget = true;
       }
-      const parts = [boxes + ' 个方块', needsTarget ? '下令时要在地图上点目标' : '不需要目标'];
+      const parts = [boxes + ' 个方块'];
+      if (this.targets) parts.push(needsTarget ? '下令时要在地图上点目标' : '不需要目标');
       if (boxes - reach.size) parts.push((boxes - reach.size) + ' 个方块没有从开始连过来，不会执行');
-      if (free) parts.push(free + ' 个出口没有连线：走到那里就交给物种程序');
+      if (free) parts.push(free + ' 个出口没有连线：走到那里就' + this.freeExit);
       const items = parts.map(t => el('span', '', t));
       if (this.note) items.unshift(el('strong', this.noteError ? 'error' : '', this.note));
       this.status.replaceChildren(...items);

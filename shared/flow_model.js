@@ -2,9 +2,9 @@
  *
  * The editor's model is {nodes: [start, …boxes]}: the start box has id
  * "@start" and one exit "next"; a question box ({if, value?, not?}) has
- * exits "yes" and "no"; an action box ({do}) has "else" unless its action
+ * exits "yes" and "no"; an action box ({do, value?}) has "else" unless its action
  * always happens. Every box has a position (x, y) in canvas pixels.
- * fromFlow/toFlow convert to and from the "flow" form of client/macros.py.
+ * fromFlow/toFlow convert to and from the "flow" form of shared/flowgraph.py.
  * No DOM here, so tests run it under node. Served at /flow-model.js.
  */
 (function (root) {
@@ -44,7 +44,10 @@
         node.if = n.if;
         if (n.value != null) node.value = n.value;
         if (n.not) node.not = true;
-      } else node.do = n.do;
+      } else {
+        node.do = n.do;
+        if (n.value != null) node.value = n.value;
+      }
       for (const p of portsOf(n)) if (n[p]) node[p] = n[p];
       node.x = Math.round(n.x);
       node.y = Math.round(n.y);

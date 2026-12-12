@@ -5,7 +5,7 @@ install them under this namespace to avoid generic top-level package names.
 """
 from pathlib import Path
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 _source_root = Path(__file__).resolve().parent.parent
 if (_source_root / "pyproject.toml").is_file() and (_source_root / "species" / "composer.py").is_file():

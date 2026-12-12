@@ -19,6 +19,10 @@ SPEEDS = (*SPEED_TICK_MS, "custom")
 CUSTOM_TICK_MS = 1000         # game-speed=custom without a tick-ms
 SPAWN_MODES = ("near", "spread", "random", "point")
 GAME_MODES = ("mixed", "auto", "manual")   # who steers the cells; see docs/COMMAND_zh.md
+# What the scoreboard in the map's corner ranks by (like Minecraft's sidebar objective).
+SCOREBOARD_OBJECTIVES = ("cells", "peak", "kills", "alive")
+SCOREBOARD_CHOICES = (*SCOREBOARD_OBJECTIVES, "off")
+SCOREBOARD_TITLE_MAX = 24
 TITLE = "CellGame 服务器设置（server.properties）"
 
 _ECONOMY_HELP = {
@@ -67,10 +71,15 @@ SERVER_OPTIONS = (
            "游戏模式：mixed 混合（物种程序照常运行，玩家也能实时圈选下令）/ auto 自动（只有物种程序，"
            "适合编程对战）/ manual 手动（物种程序不运行，细胞全听玩家指挥，适合慢速世界）", "玩法",
            choices=GAME_MODES),
+    Option("scoreboard", "scoreboard", "choice", None,
+           "地图右上角的计分板按什么排名：cells 细胞数 / peak 峰值 / kills 击败的敌方细胞 / alive 存活刻数 / "
+           "off 关闭；留空时地图公开的世界按细胞数，地图不公开的世界（如深潜）关闭，以免泄露各物种的规模", "玩法",
+           choices=SCOREBOARD_CHOICES),
+    Option("scoreboard-title", "scoreboard_title", "str", None,
+           f"计分板标题（最多 {SCOREBOARD_TITLE_MAX} 个字），留空按排名项自动命名", "玩法"),
     Option("leaderboard", "leaderboard", "choice", None,
-           "排行榜：on 向玩家和观察台显示细胞数、峰值、击败数和存活时间 / off 关闭；"
-           "留空时地图公开的世界打开，地图不公开的世界（如深潜）关闭，以免泄露各物种的规模", "玩法",
-           choices=("on", "off")),
+           "旧设置，保留兼容：on 等于 scoreboard=cells，off 等于 scoreboard=off；同时写了 scoreboard 时以它为准",
+           "玩法", choices=("on", "off")),
     Option("perception", "perception", "choice", None,
            "感知方式，留空则用世界本身的设置：legacy 全图 / radius 半径 / blanket 毯感知", "感知与可见性",
            choices=PERCEPTION_MODELS),
@@ -123,3 +132,24 @@ def resolve_tick_ms(args: Any, props: dict[str, Any]) -> int:
     if speed == "custom":
         return props.get("tick-ms", CUSTOM_TICK_MS)
     return SPEED_TICK_MS[speed]
+
+
+def resolve_scoreboard(settings: dict[str, Any], map_public: bool) -> str:
+    """The scoreboard objective: scoreboard wins, then the old leaderboard switch,
+    then the map's visibility (standings reveal every species' size)."""
+    if settings.get("scoreboard") is not None:
+        return settings["scoreboard"]
+    if settings.get("leaderboard") is not None:
+        return "cells" if settings["leaderboard"] == "on" else "off"
+    return "cells" if map_public else "off"
+
+
+def check_scoreboard_title(title: str | None) -> str | None:
+    """A problem with the scoreboard title, or None when it is fine."""
+    if title is None:
+        return None
+    if len(title) > SCOREBOARD_TITLE_MAX:
+        return f"scoreboard-title 最多 {SCOREBOARD_TITLE_MAX} 个字"
+    if any(not ch.isprintable() for ch in title):
+        return "scoreboard-title 不能含控制字符"
+    return None

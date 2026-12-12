@@ -73,6 +73,7 @@ async def headless_main(args):
         await client.connect_and_run(args.server, args.name)
     finally:
         executor.close()
+        state.orders.close()
 
 
 STARTUP_RETRY_SECONDS = 90    # how long the first connection keeps retrying
@@ -138,13 +139,13 @@ def main():
         state.rules_status = "自定义规则已启用"
         state.controller_type = "自定义代码"
     elif not args.rules:
-        from cellgame.species.composer import DEFAULT, build_source
-        source = build_source(DEFAULT)
+        from cellgame.species.flow_design import DEFAULT_DESIGN, design_source
+        source = design_source(DEFAULT_DESIGN)
         executor.load(source)
         state.rules_source = source
         state.rules_status = "均衡物种已启用"
-        state.controller_type = "组合模式"
-        state.composition_config = DEFAULT
+        state.controller_type = "流程图"
+        state.species_design = DEFAULT_DESIGN
         example_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
                                     "species", "beginner.py")
         with open(example_path, encoding="utf-8") as f:
@@ -166,6 +167,7 @@ def main():
         asyncio.run(runner())
     finally:
         executor.close()
+        state.orders.close()
 
 
 if __name__ == "__main__":

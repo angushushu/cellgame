@@ -1,0 +1,44 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt setuptools wheel
+      - name: Python tests
+        run: |
+          failed=""
+          for t in tests/*_test.py; do
+            [ "$(basename "$t")" = packaging_test.py ] && continue
+            echo "::group::$t"
+            timeout 900 python "$t" || failed="$failed $t"
+            echo "::endgroup::"
+          done
+          [ -z "$failed" ] || { echo "Failed:$failed"; exit 1; }
+      - name: JavaScript tests
+        run: for t in tests/*.js; do node "$t"; done
+      - name: Packaged install
+        run: |
+          python -m pip wheel . --no-deps --no-build-isolation -w wheel
+          python tests/packaging_test.py wheel/*.whl

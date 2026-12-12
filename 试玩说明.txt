@@ -1,4 +1,4 @@
-﻿CellGame 0.2.0 试玩说明
+﻿CellGame 0.3.0 试玩说明
 
 一、准备
 
@@ -25,7 +25,7 @@
 1. 第一次双击 Start-Server.bat / Start-Client.bat 时，游戏目录里会自动生成 server.properties 和 client.properties，每一项都有中文说明。
 2. 用记事本修改后保存，下次双击就会生效。例如：
    server.properties：server-port=9000、web-port=9001、world-preset=deep-dive、game-speed=fast、world-size=384
-   玩法相关：spawn-mode=near（新物种落在离别人约 spawn-distance 格处，容易相遇）、leaderboard=on（排行榜；留空时地图公开的世界自动打开）
+   玩法相关：spawn-mode=near（新物种落在离别人约 spawn-distance 格处，容易相遇）、scoreboard=kills（地图右上角的计分板按击败数排名，也可以是 cells、peak、alive 或 off；留空时地图公开的世界按细胞数）
    client.properties：server=ws://192.168.1.5:9000、web-port=9101、name=你的昵称
 3. 想要更复杂的世界：写一个 Python 世界规则文件（可定义 MANIFEST、on_epoch、on_event，见 docs/world_rules_zh.md），在 server.properties 里填 world-rules=文件名.py。
 4. 只想检查设置是否正确：在命令行运行 Start-Server.bat --check-config。
@@ -43,9 +43,9 @@
 
 四、界面和进阶玩法
 
-地图可通过滚轮或按钮缩放、拖动；鼠标悬停在细胞上可查看所属有机体的数量、能量和血缘。客户端默认开启呼吸和事件动画，可用“动态”按钮切换；顶栏右侧的小太阳可在深色和浅色界面之间切换。玩家界面的“世界公屏”可以向所有在线玩家发送消息；服务器观察页面可以只读查看。服主可在世界观察台的“准备下一个世界”中设置行为消耗、收益，并编辑世界规则文件。物种实验室左侧的“手动选择”标签无需编程，可选择物种原型、行为和细胞协作；“编程 IDE”标签有 Python 示例和本地模型服务入口；编程指南见 docs/automaton_zh.md。
+地图可通过滚轮或按钮缩放、拖动；鼠标悬停在细胞上可查看所属有机体的数量、能量和血缘。客户端默认开启呼吸和事件动画，可用“动态”按钮切换；顶栏右侧的小太阳可在深色和浅色界面之间切换。地图左下是世界公屏：按回车打开输入框，回车发送给所有在线玩家，Esc 关闭；右上角是计分板，在地图上按住 Tab 看完整排行和本服纪录。服务器观察页面同样显示，但只能看。服主可在世界观察台的“准备下一个世界”中设置行为消耗、收益，并编辑世界规则文件。物种实验室左侧的“流程图”标签无需编程：选一个物种原型，或者拖方块、连箭头画出细胞的行为，再设置形态与连接（见 docs/SPECIES_FLOW_zh.md）；“编程 IDE”标签有 Python 示例和本地模型服务入口；编程指南见 docs/automaton_zh.md。
 
-实时指挥：在物种实验室的地图上按住右键画圈，选中自己的细胞（Shift 加选、Alt 减选、Ctrl+A 全选），再按快捷键下令：M 移动、A 进攻、F 觅食、G 扩张、H 守住、R 撤退；需要目标的命令再用左键点地图。右键单击地图是快捷命令（有敌人就进攻，否则移动），S 把选中的细胞交还物种程序。“指挥宏”标签可以用流程图自己做宏：拖方块、连箭头，不用写代码。“纯手动”按钮暂停物种程序。服主可在 server.properties 设置 game-mode：mixed 混合（默认）、auto 自动（只有物种程序）、manual 手动（只有实时指挥）。详见 docs/COMMAND_zh.md。
+实时指挥：在物种实验室的地图上按住右键画圈，选中自己的细胞（Shift 加选、Alt 减选、Ctrl+A 全选），再按快捷键下令：M 移动、A 进攻、F 觅食、G 扩张、H 守住、R 撤退；需要目标的命令再用左键点地图。右键单击地图是快捷命令（有敌人就进攻，否则移动），S 把选中的细胞交还物种程序。“指挥宏”标签可以用流程图自己做宏：拖方块、连箭头，不用写代码；会写 Python 的也可以“新建代码”直接写，或把流程图“复制为代码”再改。“纯手动”按钮暂停物种程序。服主可在 server.properties 设置 game-mode：mixed 混合（默认）、auto 自动（只有物种程序）、manual 手动（只有实时指挥）。详见 docs/COMMAND_zh.md。
 
 五、用 Python 命令启动
 
@@ -55,7 +55,7 @@
 另开终端：
     python -m cellgame client
 
-也可以先构建安装包（见 docs/publishing_zh.md），安装 dist/cellgame-0.2.0-py3-none-any.whl 后运行 cellgame-server 和 cellgame-client；本版本尚未发布到 PyPI。
+也可以先构建安装包（见 docs/publishing_zh.md），安装 dist/cellgame-0.3.0-py3-none-any.whl 后运行 cellgame-server 和 cellgame-client；本版本尚未发布到 PyPI。
 
 如出现“python not found”，请重新安装或配置 Python 的 PATH。如果网页打不开，请先确认对应的服务端或客户端窗口仍在运行，并检查 8080、8081、8765 端口是否被占用。
 

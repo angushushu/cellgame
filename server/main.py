@@ -20,8 +20,10 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cellgame.server.net import GameServer
-from cellgame.server.settings import (GAME_MODES, PRESETS, SERVER_OPTIONS, SPAWN_MODES, SPEEDS, TITLE,
+from cellgame.server.settings import (GAME_MODES, PRESETS, SCOREBOARD_CHOICES, SERVER_OPTIONS, SPAWN_MODES,
+                                      SPEEDS, TITLE, check_scoreboard_title, resolve_scoreboard,
                                       resolve_server_settings)
+from cellgame.server.leaderboard import objective_title
 from cellgame.server.sim_process import sim_loop
 from cellgame.server.world_rules import WorldRuleEngine
 from cellgame.shared.manifest import ManifestError, PERCEPTION_MODELS, METRICS, build_manifest
@@ -97,7 +99,10 @@ def build_parser():
     ap.add_argument("--spawn-x", type=int)
     ap.add_argument("--spawn-y", type=int)
     ap.add_argument("--spawn-radius", type=int, help="point mode: how far from the spawn point")
-    ap.add_argument("--leaderboard", choices=("on", "off"))
+    ap.add_argument("--scoreboard", choices=SCOREBOARD_CHOICES,
+                    help="what the map's scoreboard ranks by: cells / peak / kills / alive, or off")
+    ap.add_argument("--scoreboard-title", help="scoreboard heading; empty names it after the objective")
+    ap.add_argument("--leaderboard", choices=("on", "off"), help="old switch: on = --scoreboard cells")
     ap.add_argument("--game-mode", choices=GAME_MODES,
                     help="mixed: species programs and live commands / auto: programs only / manual: commands only")
     ap.add_argument("--go-rules", choices=("on", "off"), help="围棋式四邻域与无气消亡")
@@ -176,6 +181,13 @@ def spawn_point(settings, manifest):
     return x, y
 
 
+def describe_scoreboard(settings):
+    if settings["scoreboard"] == "off":
+        return "关"
+    title = settings["scoreboard_title"] or objective_title(settings["scoreboard"])
+    return f"开：{title}（按 {settings['scoreboard']} 排名）"
+
+
 def describe_spawn(settings, manifest):
     mode = settings["spawn_mode"]
     if mode == "near":
@@ -197,7 +209,7 @@ def describe(settings, manifest):
         f"  地图      {manifest['world']['width']}×{manifest['world']['height']}",
         f"  速度      {settings['game_speed']}：每 {settings['tick_ms']} 毫秒一个时刻",
         f"  出生      {describe_spawn(settings, manifest)}",
-        f"  排行榜    {'开' if settings['leaderboard'] == 'on' else '关'}",
+        f"  计分板    {describe_scoreboard(settings)}",
         f"  游戏模式   {GAME_MODE_LABELS[settings['game_mode']]}",
         f"  地址      ws://{settings['host']}:{settings['port']}   观察页 http://localhost:{settings['http_port']}/",
     ])
@@ -218,10 +230,11 @@ def main():
         manifest = manifest_for(settings)
     except ManifestError as exc:
         ap.error(f"世界清单无效: {exc}")
-    if settings["leaderboard"] is None:
-        # Standings reveal every species' size, which a hidden map keeps secret.
-        settings["leaderboard"] = "on" if manifest["visibility"]["spectator"] == "full" else "off"
-    problem = check_play_settings(settings, manifest)
+    if args.leaderboard is not None and args.scoreboard is None:
+        settings["scoreboard"] = None   # the old switch on the command line beats the file
+    settings["scoreboard"] = resolve_scoreboard(settings, manifest["visibility"]["spectator"] == "full")
+    settings["leaderboard"] = "off" if settings["scoreboard"] == "off" else "on"
+    problem = check_scoreboard_title(settings["scoreboard_title"]) or check_play_settings(settings, manifest)
     if problem:
         ap.error(problem)
     if settings["seed"] is None:
@@ -275,6 +288,9 @@ def run_server(settings, manifest):
                                                "radius": settings["spawn_radius"], "x": settings["spawn_x"],
                                                "y": settings["spawn_y"]},
                             "leaderboard": settings["leaderboard"] == "on",
+                            "scoreboard": settings["scoreboard"],
+                            "scoreboard_title": (None if settings["scoreboard"] == "off" else
+                                                 settings["scoreboard_title"] or objective_title(settings["scoreboard"])),
                             "game_mode": settings["game_mode"],
                         }, manifest=manifest)
 

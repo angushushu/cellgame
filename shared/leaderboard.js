@@ -17,10 +17,10 @@
     return node;
   }
 
-  function header() {
+  function header(field) {
     const row = el('tr');
     row.append(el('th', 'rank', '#'), el('th', 'who', '物种'));
-    for (const [, label] of COLUMNS) row.append(el('th', 'num', label));
+    for (const [key, label] of COLUMNS) row.append(el('th', key === field ? 'num objective' : 'num', label));
     const head = el('thead');
     head.append(row);
     return head;
@@ -36,8 +36,9 @@
     label.append(swatch, el('span', 'who-name', entry.name));
     if (entry.extinct) label.append(el('span', 'note', '已灭绝'));
     who.append(label);
-    row.append(el('td', 'rank', entry.extinct ? '–' : entry.rank), who);
-    for (const [key] of COLUMNS) row.append(el('td', 'num', entry[key]));
+    // Ranked by cells an extinct species has none; other objectives are totals it keeps.
+    row.append(el('td', 'rank', entry.extinct && options.field === 'cells' ? '–' : entry.rank), who);
+    for (const [key] of COLUMNS) row.append(el('td', key === options.field ? 'num objective' : 'num', entry[key]));
     return row;
   }
 
@@ -48,7 +49,7 @@
   }
 
   function render(container, board, options) {
-    const opts = Object.assign({ ownId: null, colorFor: () => '#888' }, options || {});
+    const opts = Object.assign({ ownId: null, colorFor: () => '#888', field: board.field || 'cells' }, options || {});
     container.replaceChildren();
     if (!board.entries.length) {
       container.append(el('p', 'empty-text', '等待物种加入。'));
@@ -57,7 +58,7 @@
     const table = el('table', 'board');
     const body = el('tbody');
     for (const entry of board.entries) body.append(entryRow(entry, opts));
-    table.append(header(), body);
+    table.append(header(opts.field), body);
     container.append(table);
     const line = records(board);
     if (line) container.append(line);
