@@ -24,6 +24,10 @@ jobs:
             arch: x64
             target: mac
             extension: dmg
+          - runner: ubuntu-22.04
+            arch: x64
+            target: linux
+            extension: AppImage
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
