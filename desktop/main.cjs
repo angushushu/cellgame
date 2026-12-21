@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog } = require('electron');
+const { app, BrowserWindow, dialog, nativeImage } = require('electron');
 const { spawn } = require('node:child_process');
 const { existsSync, mkdirSync } = require('node:fs');
 const path = require('node:path');
@@ -70,7 +70,9 @@ async function openGame() {
   if (quitting) return;
   const origin = new URL(url).origin;
   const guide = new URL('/guide', url).href;
-  const win = new BrowserWindow({ width: 1360, height: 900, show: false, title: 'CellGame', webPreferences: preferences });
+  const icon = nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png'));
+  if (process.platform === 'darwin' && !app.isPackaged) app.dock.setIcon(icon);
+  const win = new BrowserWindow({ width: 1360, height: 900, show: false, title: 'CellGame', icon, webPreferences: preferences });
   const restrict = contents => {
     const guard = (event, target) => {
       if (URL.parse(event.url ?? target)?.origin !== origin) event.preventDefault();
@@ -80,7 +82,7 @@ async function openGame() {
   };
   restrict(win.webContents);
   win.webContents.setWindowOpenHandler(({ url: target }) => target === guide
-    ? { action: 'allow', overrideBrowserWindowOptions: { webPreferences: preferences } }
+    ? { action: 'allow', overrideBrowserWindowOptions: { icon, webPreferences: preferences } }
     : { action: 'deny' });
   win.webContents.on('did-create-window', child => {
     restrict(child.webContents);
