@@ -2,6 +2,8 @@ name: Desktop test installers
 
 on:
   workflow_dispatch:
+  push:
+    branches: [desktop-test-installers]
 
 permissions:
   contents: read
