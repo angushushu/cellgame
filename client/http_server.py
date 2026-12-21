@@ -519,6 +519,7 @@ class ConsoleServer:
                     self._send(404, json.dumps({"error": "not found"}))
 
         self.httpd = ThreadingHTTPServer((self.host, self.port), Handler)
+        self.port = self.httpd.server_port
         t = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         t.start()
         print(f"[client] console page at http://{self.host}:{self.port}/",

@@ -1,0 +1,22 @@
+appId: io.github.angushushu.cellgame
+productName: CellGame
+artifactName: CellGame-${version}-${os}-${arch}.${ext}
+directories:
+  buildResources: build
+  output: release
+files:
+  - main.cjs
+  - package.json
+extraResources:
+  - from: .packaging/dist/cellgame-client
+    to: backend
+  - from: ../LICENSE
+    to: LICENSE
+win:
+  target: nsis
+  icon: build/icon.png
+mac:
+  target: dmg
+  icon: build/icon.png
+  category: public.app-category.games
+  identity: null
