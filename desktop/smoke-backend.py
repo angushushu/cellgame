@@ -30,7 +30,13 @@ with TemporaryDirectory() as folder:
                     if response.status != 200 or not response.read():
                         raise RuntimeError(f'Invalid response for {route}')
         finally:
-            process.terminate()
+            # Rule workers can inherit the redirected log handle on Windows.
+            # Stop the tree while the parent PID still identifies its workers.
+            if os.name == 'nt' and process.poll() is None:
+                subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                               capture_output=True, timeout=10)
+            if process.poll() is None:
+                process.terminate()
             try:
                 process.wait(timeout=5)
             except subprocess.TimeoutExpired:
