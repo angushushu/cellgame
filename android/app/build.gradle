@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application' version '8.8.2'
+    id 'com.chaquo.python' version '16.1.0'
+}
+
+android {
+    namespace 'io.github.angushushu.cellgame'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'io.github.angushushu.cellgame'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+}
+
+chaquopy {
+    sourceSets.getByName('main') {
+        srcDir(layout.buildDirectory.dir('game-python').get().asFile)
+    }
+    defaultConfig {
+        version '3.12'
+        buildPython(System.getenv('CELLGAME_BUILD_PYTHON') ?: 'python3.12')
+        pip {
+            install 'numpy==1.26.2'
+            install 'websockets==15.0.1'
+        }
+        extractPackages 'cellgame'
+    }
+}
+
+def stageGame = tasks.register('stageGame', Sync) {
+    into layout.buildDirectory.dir('game-python')
+    from(rootProject.file('../cellgame')) { into 'cellgame' }
+    ['client', 'shared', 'species', 'server'].each { component ->
+        from(rootProject.file("../${component}")) { into "cellgame/${component}" }
+    }
+    exclude '**/__pycache__/**', '**/*.pyc'
+}
+tasks.configureEach {
+    if (name.startsWith('merge') && name.endsWith('PythonSources')) dependsOn stageGame
+}
