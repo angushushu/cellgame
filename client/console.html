@@ -50,6 +50,22 @@
 @media(max-width:1060px){.lab>.stack:last-child{order:-1}.lab .map-frame{height:80vw;min-height:320px}}
 @media(max-width:900px){#worldBadge,.topbar-right .hide-sm{display:none}}
 @media(max-width:640px){.chips{grid-template-columns:repeat(2,1fr)}}
+[data-touch-mode],#mapExpand.btn{display:none}
+@media(pointer:coarse){
+  .lab #world{touch-action:none}
+  .lab .map-frame{height:clamp(220px,60dvh,560px);min-height:0}
+  .lab .toolbar .btn,.lab .toolbar select{min-height:44px}
+  [data-touch-mode].btn,#mapExpand.btn{display:inline-flex}
+  .desktop-map-hint{display:none}
+  body:has(#mapExpand[aria-pressed=true]){overflow:hidden}
+  .lab .panel:has(#mapExpand[aria-pressed=true]){
+    position:fixed;inset:0;z-index:20;padding:4px;display:flex;flex-direction:column;
+    box-sizing:border-box;background:var(--bg);
+  }
+  .lab .panel:has(#mapExpand[aria-pressed=true]) .map-frame{flex:1;height:auto}
+  .lab .panel:has(#mapExpand[aria-pressed=true]) .toolbar{margin-top:4px;gap:4px}
+  .lab .panel:has(#mapExpand[aria-pressed=true]) :is(.panel-head,.legend,#effectsBtn,#viewModeBtn,#boundaryMode,.sep){display:none}
+}
 </style>
 </head>
 <body>
@@ -149,7 +165,9 @@
       <select id="boundaryMode" onchange="setBoundaryMode()" aria-label="边界显示"><option value="entity">边界：个体</option><option value="unity">边界：群体</option><option value="off">边界：关闭</option></select><span class="sep"></span>
       <button class="btn small" id="unitBtn" type="button" aria-pressed="false" title="右键圈选时选单个细胞还是整个个体（圈选时按住 Ctrl 临时切换）">圈选：细胞</button>
       <button class="btn small" id="pauseBtn" type="button" aria-pressed="false" title="暂停物种程序：没有指令的细胞只在脚下有食物时进食，其余全听你指挥">纯手动：关</button>
-      <span class="hint">左键拖动 · 右键圈选 · 右键单击下令</span>
+      <button class="btn" type="button" id="mapExpand" aria-pressed="false">全屏地图</button>
+      <button class="btn" type="button" data-touch-mode aria-pressed="false">地图：拖动</button>
+      <span class="hint desktop-map-hint">左键拖动 · 右键圈选 · 右键单击下令</span>
     </div>
     <details class="legend"><summary>图例</summary><div class="legend-grid">
       <span class="group">地形</span><span><i class="t-grass"></i>草地</span><span><i class="t-forest"></i>森林</span><span><i class="t-desert"></i>沙漠</span><span><i class="t-tundra"></i>冻原</span><span id="knownLegend" hidden><i class="t-memory"></i>褪色＝记忆 · 空白＝未感知</span>
@@ -229,6 +247,12 @@ const DESIGN_TABS={manual:['tabManual','behaviorPanel'],code:['tabCode','codePan
 function showDesignTab(name,focus){if(!DESIGN_TABS[name])name='manual';for(const [key,[tab,panel]] of Object.entries(DESIGN_TABS)){const on=key===name;$(panel).hidden=!on;$(tab).setAttribute('aria-selected',String(on));$(tab).tabIndex=on?0:-1}if(focus)$(DESIGN_TABS[name][0]).focus();try{localStorage.setItem('cellgame.designTab',name)}catch(_){}}
 function designTabKey(event){if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;event.preventDefault();const names=Object.keys(DESIGN_TABS),current=Math.max(0,names.findIndex(n=>!$(DESIGN_TABS[n][1]).hidden));showDesignTab(names[(current+(event.key==='ArrowRight'?1:names.length-1))%names.length],true)}
 try{const saved=localStorage.getItem('cellgame.designTab');if(saved&&saved!=='manual')showDesignTab(saved)}catch(_){}
+$('mapExpand').addEventListener('click', event => {
+  const button = event.currentTarget;
+  const expanded = button.getAttribute('aria-pressed') !== 'true';
+  button.setAttribute('aria-pressed', String(expanded));
+  button.textContent = expanded ? '退出全屏' : '全屏地图';
+});
 const commander=new CellCommand.Commander({view:mapView,frame:document.querySelector('.lab .map-frame'),bar:$('commandBar'),post:api,unitButton:$('unitBtn'),pauseButton:$('pauseBtn'),isBlocked:()=>macroEditor.isOpen||speciesEditor.isOpen});
 const macroEditor=new CellMacroEditor.MacroEditor({list:$('macroList'),dialog:$('flowDialog'),codeDialog:$('macroCodeDialog'),message:$('macroMessage'),check:(macro,as)=>api('/api/macros/check',as?{macro,as}:{macro}),onChange:macros=>commander.setMacros(macros)});
 const speciesEditor=new CellSpeciesEditor.SpeciesEditor({presets:$('presets'),label:$('presetLabel'),outline:$('speciesOutline'),dialog:$('speciesDialog'),settings:$('speciesSettings'),message:$('actionMessage'),api,onChange:()=>scheduleGenerated(),onApplied:()=>refresh()});
