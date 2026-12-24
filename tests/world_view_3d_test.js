@@ -49,6 +49,11 @@ for (const [name, entry] of Object.entries(library)) {
   else entry.forEach(mesh => checkMesh(name, mesh));
 }
 
+// The mouth moves on its own, and sand is told from stone.
+const parts = mesh => new Set(Array.from({length: mesh.count}, (_, i) => mesh.vertices[i * G.STRIDE + 11]));
+assert.deepStrictEqual([...parts(library.eyes[0])].sort(), [0, 1]);
+assert([...library.dune, ...library.far.dune].every(mesh => [...parts(mesh)].join() === '-1') && [...parts(library.rock[0])].join() === '0');
+
 // -- clay: closed skins of the right size, bones that share a joint --------------
 const count = mesh => mesh.count / 3;
 function openEdges(mesh) {
@@ -201,6 +206,12 @@ const low = new G.Camera([20, 1, 15], 22, .8, .7, 800, 600), field = G.meadow(lo
 assert(field.grown > 0 && field.side <= 200 && field.first.every(Number.isInteger));
 field.first.forEach((first, k) => { const from = first * G.TUFT, to = (first + field.side) * G.TUFT, middle = [20, 15][k]; assert(from < middle && middle < to); });
 assert.strictEqual(G.meadow(low, W, H, 12).side, 12);
+for (const [x, y] of [[0, 0], [800, 0], [0, 600], [800, 600]]) {
+  const p = low.ground(x, y, 1), on = [Math.max(0, Math.min(W, p.x)), Math.max(0, Math.min(H, p.y))];
+  assert(Math.hypot(on[0] - field.x, on[1] - field.y) < .8 * field.side * G.TUFT / 2, 'grass has its full height up to the edge of the picture');
+}
+const middling = new G.Camera([20, 1, 15], 60, .8, .7, 800, 600);
+assert(G.meadow(middling, W, H, 200) && G.meadow(middling, W, H, 200, G.SHORT) === null && G.meadow(low, W, H, 200, G.SHORT).grown > 0, 'short grass fills the gaps only close by');
 assert.strictEqual(G.meadow(low, W, H, 0), null, 'the cheapest qualities have no blades');
 assert(G.QUALITY.every((q, k) => !k || (q.grass <= G.QUALITY[k - 1].grass && q.pixels <= G.QUALITY[k - 1].pixels)));
 const cheapest = G.QUALITY[G.QUALITY.length - 1];
