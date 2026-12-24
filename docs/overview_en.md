@@ -120,7 +120,7 @@ world-preset=go
 Hosts also choose how a match plays ([gameplay settings](../docs/GAMEPLAY_zh.md)):
 
 ```properties
-world-size=384        # map side in tiles, 16-512; empty keeps the preset's size
+world-size=384        # map side in tiles, 16-512; empty keeps the preset's size (128 for balanced)
 game-speed=normal     # slow 3 s, normal 1 s, fast 0.5 s per tick; custom uses tick-ms
 spawn-mode=near       # near / spread / random / point (spawn-distance, spawn-x, spawn-y, spawn-radius)
 scoreboard=cells      # the map's scoreboard: cells / peak / kills / alive / off; empty = cells unless the map is hidden

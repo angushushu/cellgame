@@ -1,8 +1,8 @@
 """server.properties: the options a host can set without touching code.
 
 Simple worlds are configured here; anything beyond these options goes in a
-Python world-rules file (``world-rules=``) that defines MANIFEST, on_epoch
-and on_event (docs/world_rules_zh.md, docs/WORLD_MANIFEST_zh.md).
+Python world-rules file (``world-rules=``) that defines MANIFEST,
+WORLD_PARAMETERS, on_epoch and on_event (docs/world_rules_zh.md, docs/WORLD_MANIFEST_zh.md).
 """
 from __future__ import annotations
 
@@ -46,9 +46,9 @@ SERVER_OPTIONS = (
     Option("go-rules", "go_rules", "choice", "off", "旧版兼容：on 将均衡世界迁移到 go 预设；推荐使用 world-preset=go", "世界", choices=("on", "off")),
     Option("world-rules", "world_rules", "path", None,
            "可选：Python 世界规则文件（相对于本文件的路径）；填写后取代 world-preset。"
-           "文件可定义 MANIFEST、on_epoch、on_event", "世界"),
+           "文件可定义 MANIFEST、WORLD_PARAMETERS、on_epoch、on_event", "世界"),
     Option("world-size", "world_size", "int", None,
-           "地图边长（格），留空使用世界预设的大小（多数为 256，深潜为 128）；越大越适合多人，也越耗电脑性能",
+           "地图边长（格），留空使用世界预设的大小（均衡和深潜为 128，其他为 256）；越大越适合多人，也越耗电脑性能",
            "世界", low=16, high=512),
     Option("game-speed", "game_speed", "choice", "normal",
            "世界速度：slow 慢（3 秒一刻）/ normal 正常（1 秒）/ fast 快（0.5 秒）/ custom 使用下面的 tick-ms",
@@ -91,7 +91,8 @@ SERVER_OPTIONS = (
            "感知与可见性", choices=("full", "none")),
     Option("bonded-support-percent", "bonded_support_percent", "int", None,
            "相连细胞的整体防御：防御额外加上相连邻居能量的百分比（0 关闭）", "战斗", low=0, high=100),
-    *(Option(key.replace("_", "-"), key, "int", DEFAULTS[key], _ECONOMY_HELP[key], "经济参数",
+    # Empty means "whatever the chosen world declares" (WORLD_PARAMETERS in its rule file).
+    *(Option(key.replace("_", "-"), key, "int", None, _ECONOMY_HELP[key], "经济参数（留空使用世界预设的值）",
              low=BOUNDS[key][0], high=BOUNDS[key][1]) for key in DEFAULTS),
 )
 

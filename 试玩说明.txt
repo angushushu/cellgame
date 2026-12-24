@@ -27,10 +27,10 @@
    server.properties：server-port=9000、web-port=9001、world-preset=deep-dive、game-speed=fast、world-size=384
    玩法相关：spawn-mode=near（新物种落在离别人约 spawn-distance 格处，容易相遇）、scoreboard=kills（地图右上角的计分板按击败数排名，也可以是 cells、peak、alive 或 off；留空时地图公开的世界按细胞数）
    client.properties：server=ws://192.168.1.5:9000、web-port=9101、name=你的昵称
-3. 想要更复杂的世界：写一个 Python 世界规则文件（可定义 MANIFEST、on_epoch、on_event，见 docs/world_rules_zh.md），在 server.properties 里填 world-rules=文件名.py。
+3. 想要更复杂的世界：写一个 Python 世界规则文件（可定义 MANIFEST、WORLD_PARAMETERS、on_epoch、on_event，见 docs/world_rules_zh.md），在 server.properties 里填 world-rules=文件名.py。
 4. 只想检查设置是否正确：在命令行运行 Start-Server.bat --check-config。
 5. 命令行参数优先于设置文件，例如 Start-Server.bat --port 9000。
-6. 旧的 server.properties 里如果写着 tick-ms=3000 而没有 game-speed，世界仍按 3 秒一步运行；删掉这一行或加上 game-speed=normal 即可换成新的默认速度。完整说明见 docs/GAMEPLAY_zh.md。
+6. 旧的 server.properties 里如果写着 tick-ms=3000 而没有 game-speed，世界仍按 3 秒一步运行；删掉这一行或加上 game-speed=normal 即可换成新的默认速度。同样，写着 move-cost=2 的旧文件会继续用这个值；清空“经济参数”一段的值，就使用新的默认世界（128×128、移动费 1）。完整说明见 docs/GAMEPLAY_zh.md。
 
 三点五、0.2 新增：深潜世界
 

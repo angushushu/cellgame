@@ -47,6 +47,14 @@ class WorldRuleEngine:
         if not callable(self.ns.get("on_epoch")):
             raise ValueError(f"{source_path} must define on_epoch(summary, tick)")
 
+    @property
+    def parameters(self) -> dict[str, int]:
+        """The economy this world starts with: WORLD_PARAMETERS over the engine's defaults."""
+        try:
+            return validate_parameters(self.ns.get("WORLD_PARAMETERS", {}))
+        except ValueError as exc:
+            raise ValueError(f"WORLD_PARAMETERS 无效：{exc}") from exc
+
     def _run_with_timeout(self, fn, *args):
         box = {}
 

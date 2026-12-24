@@ -72,6 +72,19 @@ def resolve_manifest(world_rules_path, perception=None, radius=None, metric=None
     return build_manifest(overrides)
 
 
+def world_parameters_for(settings):
+    """Host's settings > the world rule file's WORLD_PARAMETERS > the engine's defaults."""
+    given = {key: settings[key] for key in DEFAULTS if settings.get(key) is not None}
+    return {**WorldRuleEngine(world_rules_path(settings)).parameters, **given}
+
+
+def preset_defaults():
+    """What each bundled world uses for settings left empty; the observatory's world builder shows it."""
+    return {name: {"world_size": resolve_manifest(path)["world"]["width"],
+                   "world_parameters": WorldRuleEngine(path).parameters}
+            for name, path in PRESET_FILES.items()}
+
+
 def world_rules_path(settings):
     return settings["world_rules"] or PRESET_FILES[settings["world_preset"]]
 
@@ -198,7 +211,12 @@ def describe_spawn(settings, manifest):
     return {"spread": "尽量远离其他物种", "random": "随机位置"}[mode]
 
 
-def describe(settings, manifest):
+def describe_economy(world_parameters):
+    p = world_parameters
+    return f"移动 {p['move_cost']} · 攻击 {p['attack_cost']} · 繁殖 {p['reproduce_cost']} · 进食最多 +{p['eat_gain']}"
+
+
+def describe(settings, manifest, world_parameters):
     rules = settings["world_rules"] or f"预设 {settings['world_preset']}"
     perception = manifest["perception"]
     return "\n".join([
@@ -207,6 +225,7 @@ def describe(settings, manifest):
         f"  观察页地图 {manifest['visibility']['spectator']}",
         f"  相连支援   {manifest['combat']['bonded_support_percent']}%",
         f"  地图      {manifest['world']['width']}×{manifest['world']['height']}",
+        f"  经济      {describe_economy(world_parameters)}",
         f"  速度      {settings['game_speed']}：每 {settings['tick_ms']} 毫秒一个时刻",
         f"  出生      {describe_spawn(settings, manifest)}",
         f"  计分板    {describe_scoreboard(settings)}",
@@ -230,6 +249,10 @@ def main():
         manifest = manifest_for(settings)
     except ManifestError as exc:
         ap.error(f"世界清单无效: {exc}")
+    try:
+        world_parameters = world_parameters_for(settings)
+    except ValueError as exc:
+        ap.error(f"世界规则文件 {world_rules_path(settings)}：{exc}")
     if args.leaderboard is not None and args.scoreboard is None:
         settings["scoreboard"] = None   # the old switch on the command line beats the file
     settings["scoreboard"] = resolve_scoreboard(settings, manifest["visibility"]["spectator"] == "full")
@@ -242,18 +265,17 @@ def main():
         private = manifest["visibility"]["spectator"] != "full"
         settings["seed"] = secrets.randbelow(2 ** 31) if private else 0
     if args.check_config:
-        print("[server] 设置有效：\n" + describe(settings, manifest), flush=True)
+        print("[server] 设置有效：\n" + describe(settings, manifest, world_parameters), flush=True)
         return
-    run_server(settings, manifest)
+    run_server(settings, manifest, world_parameters)
 
 
-def run_server(settings, manifest):
+def run_server(settings, manifest, world_parameters):
     rules_path = world_rules_path(settings)
     # "fork" does not exist on Windows; "spawn" works on both.
     ctx = mp.get_context("spawn" if sys.platform == "win32" else "fork")
     cmd_queue = ctx.Queue()
     event_queue = ctx.Queue()
-    world_parameters = {key: settings[key] for key in DEFAULTS}
     config = {
         "world_w": manifest["world"]["width"], "world_h": manifest["world"]["height"],
         "manifest": manifest,
@@ -283,6 +305,7 @@ def run_server(settings, manifest):
                             "perception": manifest["perception"],
                             "game_speed": settings["game_speed"],
                             "world_size": manifest["world"]["width"],
+                            "presets": preset_defaults(),
                             "spawn": describe_spawn(settings, manifest),
                             "spawn_settings": {"mode": settings["spawn_mode"], "distance": settings["spawn_distance"],
                                                "radius": settings["spawn_radius"], "x": settings["spawn_x"],
