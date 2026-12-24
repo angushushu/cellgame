@@ -253,7 +253,7 @@
       const slide = this.slides.get(i) || null, cx = x + .5, cy = y + .5, yaw = r(1) * 6.283, light = .88 + .24 * r(2);
       if (thorn) B.thorns0.push(cx, cy, hash(x, y, 1) * 6.283, 1, .85 + .4 * hash(x, y, 2), 0, fresh, 0, tone(PURPLE, 1), .22, null, LONG_AGO, 1);
       else if (block === STONE) B['rock' + Math.floor(r(7) * 3)].push(cx, cy, yaw, 1, .82 + .42 * r(3), 0, fresh, biome === TUNDRA ? 1 : 0, tone(ROCK[biome] || ROCK[1], light), 0, slide, LONG_AGO, 1);
-      else if (block === SAND) B['dune' + Math.floor(r(7) * 2)].push(cx, cy, r(1) * .8, 1, .85 + .3 * r(3), 0, fresh, 0, tone(SANDY, .94 + .1 * r(2)), 0, slide, LONG_AGO, 1);
+      else if (block === SAND) B['dune' + Math.floor(r(7) * 2)].push(cx, cy, .8 + .65 * r(1), .94 + .16 * r(4), .85 + .3 * r(3), 0, fresh, 0, tone(SANDY, .94 + .1 * r(2)), 0, slide, LONG_AGO, 1);
       else if (block === WOOD) {
         const cold = biome === TUNDRA, tall = .86 + .3 * r(3), ox = (r(4) - .5) * .22, oy = (r(5) - .5) * .22;
         const needles = cold || (biome === FOREST ? r(6) < .74 : r(6) < .12), birch = r(7) < .16;

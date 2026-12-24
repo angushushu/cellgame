@@ -180,22 +180,27 @@
     m.blob([.32, .1, -.28 + next() * .1], [.2, .2, .24], grey, {rough: .22, seed: seed * 13, detail: 0, tint: 1, floor: -.1, ao});
     return m.build();
   }
-  /* A sand mound with a crest; neighbours run together as dunes. Its foot goes on
-     below the ground, so that no edge shows on a slope. */
-  function dune(seed, N = 12) {
-    const m = new Mesh(), next = random(seed), R = .74, bend = next() * 1.5;
-    const height = (x, z) => {
-      const r = Math.hypot(x, z) / R, foot = -.05 - .55 * Math.max(0, r - .86);
-      if (r >= 1) return foot;
-      const crest = Math.cos(Math.atan2(z, x) - bend) * r;
-      return foot + .6 * Math.pow(1 - r * r, 1.5) * (1 + .28 * crest);
+  /* A dune as the wind makes it: a long way up on one side, a sharp crest whose ends run
+     ahead, and a short steep slope behind it. It lies on the land (part -1), and its rim
+     goes on below, so that neighbours and the sand around them run together. */
+  function dune(seed, N = 9) {
+    const m = new Mesh(), next = random(seed), R = .84, bend = (next() - .5) * .3, horns = .3 + next() * .16;
+    const crest = v => -.02 + bend * v + horns * v * v, tall = v => .6 * Math.pow(Math.max(0, 1 - v * v), 1.25);
+    // u: -1 at the foot on the wind's side, 0 on the crest, 1 at the foot behind it.
+    const at = (u, v) => {
+      const c = crest(v), wide = .25 + .75 * Math.sqrt(Math.max(0, 1 - v * v));
+      const x = u < 0 ? c + u * (R + c) * wide : c + u * .46 * wide, up = u < 0 ? Math.pow(1 + u, 1.55) : Math.pow(1 - u, 1.35);
+      return [x, tall(v) * up - .035, v * R];
     };
-    const at = (i, j) => { const x = (i / N * 2 - 1) * R * 1.24, z = (j / N * 2 - 1) * R * 1.24; return [x, height(x, z), z]; };
-    const normal = p => { const e = .03; return unit([height(p[0] - e, p[2]) - height(p[0] + e, p[2]), 2 * e, height(p[0], p[2] - e) - height(p[0], p[2] + e)]); };
-    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-      const a = at(i, j), b = at(i, j + 1), c = at(i + 1, j + 1), d = at(i + 1, j);
-      if (Math.max(a[1], b[1], c[1], d[1]) <= -.2) continue;
-      m.quad(a, b, c, d, [1, 1, 1], {tint: 1, part: -1, ao: p => .7 + .3 * Math.min(1, Math.max(0, p[1] / .3))}, [a, b, c, d].map(normal));
+    const normal = (u, v, side) => {
+      const e = .02, u0 = side < 0 ? Math.max(-1, u - e) : Math.max(0, u - e), u1 = side < 0 ? Math.min(-1e-6, u + e) : Math.min(1, u + e);
+      const a = at(u0, v), b = at(u1, v), c = at(u, Math.max(-1, v - e)), d = at(u, Math.min(1, v + e));
+      return unit(cross([d[0] - c[0], d[1] - c[1], d[2] - c[2]], [b[0] - a[0], b[1] - a[1], b[2] - a[2]]));
+    };
+    for (const side of [-1, 1]) for (let i = 0; i < N; i++) for (let j = 0; j < N * 2; j++) {
+      const u = k => side < 0 ? (k / N - 1) * (k === N ? 0 : 1) : k / N, v = k => Math.sin((k / N - 1) * Math.PI / 2);
+      const corners = [[u(i), v(j)], [u(i), v(j + 1)], [u(i + 1), v(j + 1)], [u(i + 1), v(j)]].map(([a, b]) => [side < 0 && a === 0 ? -1e-6 : a, b]);
+      m.quad(...corners.map(([a, b]) => at(a, b)), [1, 1, 1], {tint: 1, part: -1, ao: 1}, corners.map(([a, b]) => normal(a, b, side)));
     }
     return m.build();
   }
@@ -312,7 +317,7 @@
       cell: [cell(8), cell(3)], horns: [horns()], eyes: [eyes()], droplet: [droplet()], disc: [disc()], strip: [strip()], islet: [islet(3), islet(8, true)],
       animal: Object.fromEntries(Object.entries(animals).map(([kind, {mesh}]) => [kind, mesh])), animals, near: {},
       far: {broadleaf: [broadleaf(5, BARK, 0), broadleaf(9, BARK, 0), broadleaf(14, BIRCH, 0)], rock: [rock(2, 0), rock(6, 0), rock(15, 0)],
-            dune: [dune(1, 5), dune(4, 5)], bush: [bush(0)], berries: [berries(0)]},
+            dune: [dune(1, 3), dune(4, 3)], bush: [bush(0)], berries: [berries(0)]},
     };
   }
   V.GL = Object.assign(V.GL || {}, {STRIDE, Mesh, library, linear, random, sphere});

@@ -54,6 +54,16 @@ vec3 meadow(float blotch, float forest) {
   vec3 grass = mix(vec3(.105, .205, .045), vec3(.255, .315, .085), smoothstep(.26, .76, blotch));
   return mix(grass, mix(vec3(.040, .100, .036), vec3(.092, .160, .050), smoothstep(.28, .72, blotch)), forest);
 }`;
+  /* What the wind makes of sand: wide ripples (x), and close by small ones with one steep
+     side: their height (y), which side it is (z) and how clear they are (w). */
+  const SAND = `
+uniform float uNear;
+vec4 combed(vec2 p, vec4 n1, vec4 n2, vec4 n3) {
+  float wave = fract((p.x * .62 + p.y * 1.3 + n1.g * 2.2 + n2.r * .55 + n3.g * .13) * 3.1);
+  return vec4(sin((p.x * .8 + p.y * 1.5 + n1.r * 4.5 + n2.g * 1.1) * 3.1), smoothstep(0., .7, wave) * (1. - smoothstep(.7, 1., wave)) - .5, smoothstep(.6, .74, wave) * (1. - smoothstep(.9, 1., wave)) - .3, uNear * smoothstep(.34, .62, n1.a * .5 + n2.b * .5));
+}
+vec3 sandy(float blotch, vec4 comb) { return mix(vec3(.47, .300, .145), vec3(.64, .450, .235), smoothstep(.25, .75, blotch)) * (1. + (.06 * comb.x + .24 * comb.y) * comb.w + .02 * comb.x); }
+vec3 ruffled(vec4 comb) { return vec3(.04, 0., .075) * comb.x + vec3(.62, 0., 1.3) * comb.z * comb.w * .20; }`;
   /* Land seen before but out of sight now: greyed and dimmed. */
   const MEMORY = `
 vec3 remembered(vec3 c, float fresh) { float g = dot(c, vec3(.3, .55, .15)); return mix(mix(vec3(g), c, .25) * .42, c, fresh); }`;
@@ -66,8 +76,8 @@ void main() {
   vNormal = normalize(vec3(groundAt(p - vec2(e, 0)) - groundAt(p + vec2(e, 0)), 2. * e, groundAt(p - vec2(0, e)) - groundAt(p + vec2(0, e))));
   vWorld = vec3(p.x, h, p.y); gl_Position = uView * vec4(vWorld, 1.);
 }`;
-  const GROUND_FS = HEAD + LIGHT + MEMORY + MEADOW + `
-uniform vec2 uWorld; uniform sampler2D uBiome, uLayers, uShade, uTrail; uniform float uGrid, uGlow, uNear, uRelief; uniform vec3 uUnknown;
+  const GROUND_FS = HEAD + LIGHT + MEMORY + MEADOW + SAND + `
+uniform vec2 uWorld; uniform sampler2D uBiome, uLayers, uShade, uTrail; uniform float uGrid, uGlow, uRelief; uniform vec3 uUnknown;
 in vec3 vWorld; in vec3 vNormal; layout(location=0) out vec4 color;
 /* How high the top layer lies: snow over turf over sand. */
 float lap(vec2 p) { vec4 b = smoothstep(vec4(.40), vec4(.60), texture(uBiome, p / uWorld)); return b.b + .45 * b.r - .55 * b.g - .8 * b.a; }
@@ -79,10 +89,7 @@ void main() {
   vec4 biome = smoothstep(vec4(.3), vec4(.7), texture(uBiome, warped / uWorld));          // forest, desert, tundra, lava
   vec4 layer = texture(uLayers, (p + (n2.rg - .5) * .5) / uWorld);                           // plants, berries, thorns, seen
   float seen = texture(uLayers, (p + (n1.rg - .5) * .8) / uWorld).a, blotch = n1.g * .6 + n2.r * .4, grain = n3.r - .5;
-  float ripple = sin((p.x * .8 + p.y * 1.5 + n1.r * 9. + n2.g * 1.6) * 3.1), crease = p.x * .62 + p.y * 1.3 + n1.g * 5. + n2.r * 1.1 + n3.g * .16;
-  // Close by: small ripples of the wind, steep on one side, fading in and out.
-  float wave = fract(crease * 2.9), crest = smoothstep(0., .72, wave) * (1. - smoothstep(.72, 1., wave)), fine = biome.g * uNear * smoothstep(.34, .62, n1.a * .5 + n2.b * .5);
-  vec3 sand = mix(vec3(.47, .300, .145), vec3(.64, .450, .235), smoothstep(.25, .75, blotch)) * (1. + .075 * ripple + .30 * (crest - .5) * fine);
+  vec4 comb = combed(p, n1, n2, n3); vec3 sand = sandy(blotch, comb);
   vec3 snow = mix(vec3(.31, .41, .58), vec3(.60, .665, .755), smoothstep(.22, .74, blotch));
   vec3 base = mix(mix(meadow(blotch, biome.r), sand, biome.g), snow, biome.b);
   float green = (1. - biome.b) * (1. - .6 * biome.g);
@@ -105,7 +112,7 @@ void main() {
   base = mix(base, mix(vec3(.065, .19, .03), vec3(.13, .27, .045), n2.b), layer.r * .72 * green);
   base = mix(base, vec3(.20, .06, .09), layer.g * .25); base = mix(base, vec3(.12, .075, .17), smoothstep(.2, .8, layer.b) * .6);
   base *= 1. + grain * (.34 - .16 * biome.b);
-  vec3 n = normalize(vNormal * vec3(uRelief, 1., uRelief) + vec3(grain, 0., n3.g - .5) * .16 + vec3(ripple * .05 * biome.g, 0., ripple * .09 * biome.g) + vec3(.62, 0., 1.3) * (step(.72, wave) - .35) * fine * .22);
+  vec3 n = normalize(vNormal * vec3(uRelief, 1., uRelief) + vec3(grain, 0., n3.g - .5) * .16 + ruffled(comb) * biome.g);
   float shade = texture(uShade, p / uWorld).r, sun = shadowAt(vWorld, vNormal) * clouds(p);
   vec3 c = lit(base, n, shade, sun * mix(1., shade, .35), .15);
   c *= 1. + clamp(carved * 2.6, -.26, .22) * sun; c *= 1. - .42 * clamp(rise, 0., 1.) * sun + .20 * clamp(-fall, 0., 1.) * sun;
@@ -213,17 +220,19 @@ void main() {
   float bend = iB.y * p.y * p.y, gust = sin(uTime * 1.7 + at.x * .35 + at.y * .22) * .6 + sin(uTime * 3.1 + at.x * .9 - at.y * .6) * .25 + .55;
   p.xz += uWind * bend * gust * uMotion;
   p += aNormal * sin(uTime * 2.7 + dot(aPos, vec3(23., 17., 29.)) + at.x) * .013 * max(0., aSurface.z) * uMotion * (.6 + .5 * gust);      // leaves tremble
-  vec2 q = at + p.xz; vWorld = vec3(q.x, groundAt(at) + p.y, q.y);
-  vNormal = normalize(vec3(r * (aNormal.xz / iA.w), aNormal.y / iB.x).xzy); vAo = aSurface.y;
-  vColor = aColor * mix(vec3(1.), iC.rgb, aSurface.x); vExtra = vec4(iB.z, iB.w, iC.a, aSurface.z < 0. ? -1. : iB.y); gl_Position = uView * vec4(vWorld, 1.);
+  vec2 q = at + p.xz; bool sand = aSurface.z < 0.; vWorld = vec3(q.x, groundAt(sand ? q : at) + p.y, q.y);
+  vNormal = normalize(vec3(r * (aNormal.xz / iA.w), aNormal.y / iB.x).xzy);
+  if (sand) vNormal = normalize(vNormal + vNormal.y * vec3(groundAt(q - vec2(.5, 0.)) - groundAt(q + vec2(.5, 0.)), 0., groundAt(q - vec2(0., .5)) - groundAt(q + vec2(0., .5))));      // it lies on the slope
+  vAo = aSurface.y;
+  vColor = aColor * mix(vec3(1.), iC.rgb, aSurface.x); vExtra = vec4(iB.z, iB.w, iC.a, sand ? -1. : iB.y); gl_Position = uView * vec4(vWorld, 1.);
 }`;
-  const PROP_FS = HEAD + LIGHT + MEMORY + `
+  const PROP_FS = HEAD + LIGHT + MEMORY + SAND + `
 in vec3 vWorld; in vec3 vNormal; in vec3 vColor; in vec4 vExtra; in float vAo; layout(location=0) out vec4 color;
 void main() {
   vec3 n = normalize(vNormal), base = vColor * (.88 + .24 * texture(uNoise, vWorld.xz * .5 + vWorld.y * .3).r);
-  if (vExtra.w < -.5) {      // sand: the wind has combed it, and grains glint
-    vec4 a = texture(uNoise, vWorld.xz * .19), b = texture(uNoise, vWorld.xz * 2.1); float wave = fract((vWorld.x * .62 + vWorld.z * 1.3 + vWorld.y * 1.1 + a.g * 1.4 + b.r * .12) * 2.9), crest = smoothstep(0., .72, wave) * (1. - smoothstep(.72, 1., wave));
-    base = mix(base, vec3(.60, .415, .21), .55) * (.94 + .22 * (crest - .5) + .16 * (b.g - .5)); n = normalize(n + vec3(.62, 0., 1.3) * (step(.72, wave) - .35) * .14);
+  if (vExtra.w < -.5) {      // sand, as on the ground around it
+    vec2 p = vWorld.xz; vec4 n1 = texture(uNoise, p * .037), n2 = texture(uNoise, p * .19), n3 = texture(uNoise, p * .83), comb = combed(p, n1, n2, n3); comb *= smoothstep(.70, .90, n.y);      // where it slides down it stays smooth
+    base = sandy(n1.g * .6 + n2.r * .4, comb) * (1. + (n3.r - .5) * .34); n = normalize(n + ruffled(comb) + vec3(n3.r - .5, 0., n3.g - .5) * .16);
   } else if (vExtra.w <= 0.) {      // stone and wood: brushed along the face, chipped here and there
     vec3 side = abs(n); vec2 face = side.y > max(side.x, side.z) ? vWorld.xz : side.x > side.z ? vWorld.zy : vWorld.xy; vec4 a = texture(uNoise, face * vec2(.35, .9)), b = texture(uNoise, face * 1.3 + 3.);
     base *= .86 + .22 * a.g + .14 * b.r; n = normalize(n + vec3(a.r - .5, b.g - .5, a.b - .5) * .30);
