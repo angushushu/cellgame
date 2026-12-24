@@ -145,7 +145,7 @@ tick 必须与请求相同且为整数；actions 必须是列表，最多等于�
 
 ## 7. 服务端世界接口
 
-规则文件声明 `WORLD_API_VERSION=1`（可省略），至少提供 on_epoch。可选 MANIFEST 交给现有清单校验器编译。server.properties 用 `world-rules=my_world.py` 或 `world-preset=go` 选择；它选择代码，不把围棋等具体玩法写死成内核开关。
+规则文件声明 `WORLD_API_VERSION=1`（可省略），至少提供 on_epoch。可选 MANIFEST 交给现有清单校验器编译；可选 WORLD_PARAMETERS 给出初始经济参数，服主写明的设置优先。server.properties 用 `world-rules=my_world.py` 或 `world-preset=go` 选择；它选择代码，不把围棋等具体玩法写死成内核开关。
 
 | 钩子 | 输入 / 输出 | 时机 |
 | --- | --- | --- |

@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from cellgame.client.settings import CLIENT_OPTIONS, resolve_client_settings
+from cellgame.server.main import world_parameters_for
 from cellgame.server.settings import SERVER_OPTIONS, resolve_server_settings
 from cellgame.shared.properties import PropertiesError, parse_properties, render_properties
 
@@ -73,7 +74,28 @@ def test_command_line_beats_file_beats_default():
     assert settings["tick_ms"] == 500
     assert settings["move_cost"] == 4
     assert settings["host"] == "0.0.0.0"      # default
-    assert settings["attack_cost"] == 3
+    assert settings["attack_cost"] is None    # empty: the world decides
+    assert world_parameters_for(settings)["attack_cost"] == 3
+
+
+def test_host_beats_world_parameters_beats_engine_defaults():
+    with tempfile.TemporaryDirectory() as tmp:
+        rules = Path(tmp) / "mine.py"
+        body = "\n\ndef on_epoch(summary, tick):\n    return {}\n"
+        rules.write_text('WORLD_PARAMETERS = {"move_cost": 4, "eat_gain": 9}' + body, encoding="utf-8")
+        props = {"world-rules": "mine.py", "eat-gain": 6}
+        parameters = world_parameters_for(resolve_server_settings(server_args(), props, Path(tmp)))
+        assert (parameters["move_cost"], parameters["eat_gain"], parameters["attack_cost"]) == (4, 6, 3)
+        parameters = world_parameters_for(resolve_server_settings(server_args(eat_gain=0), props, Path(tmp)))
+        assert parameters["eat_gain"] == 0        # an explicit zero is a value, not "empty"
+        for bad in ('{"mvoe_cost": 1}', '{"move_cost": 101}', '[1]'):
+            rules.write_text("WORLD_PARAMETERS = " + bad + body, encoding="utf-8")
+            try:
+                world_parameters_for(resolve_server_settings(server_args(), props, Path(tmp)))
+            except ValueError as exc:
+                assert "WORLD_PARAMETERS" in str(exc)
+            else:
+                raise AssertionError(f"accepted {bad}")
 
 
 def test_world_rules_path_is_relative_to_the_file_and_beats_its_preset():

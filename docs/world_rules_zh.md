@@ -4,7 +4,7 @@
 
 ## 在界面设置
 
-打开服务器控制台，展开“准备下一个世界 → 选择世界设置”。这里可以设置移动、攻击、繁殖及类型改变的消耗、新生能量、进食上限、攻击夺取比例和装甲参数。点击“生成启动方式”，关闭现有服务器后运行生成的命令；这些选项是下一次启动的初始值。客户端的行为阈值只是决策偏好，不是服务器的结算值。
+打开服务器控制台，展开“准备下一个世界 → 选择世界设置”。这里可以设置移动、攻击、繁殖及类型改变的消耗、新生能量、进食上限、攻击夺取比例和装甲参数。数值留空时使用所选世界的预设值（灰字显示）。点击“生成启动方式”，关闭现有服务器后运行生成的命令；这些选项是下一次启动的初始值。客户端的行为阈值只是决策偏好，不是服务器的结算值。
 
 ## 编写规则
 
@@ -23,6 +23,22 @@ world-rules=my_world.py
 规则文件至少定义 `on_epoch(summary, tick)`，返回一个字典。默认约每 10 个 tick 调用一次；返回的参数会覆盖当前世界设置。
 
 ```python
+MANIFEST = {"world": {"width": 128, "height": 128}}   # 可选：地图大小等，见世界清单文档
+
+WORLD_PARAMETERS = {            # 可选：这个世界的初始经济，没写的用引擎默认值
+    "move_cost": 1,             # 每次移动消耗（引擎默认 2）
+    "reproduce_cost": 8,        # 父细胞消耗
+    "reproduce_min_energy": 10,
+    "child_energy": 5,          # 新生细胞初始能量
+    "eat_gain": 5,              # 每次最多摄取；仍受当前位置食物限制
+    "attack_cost": 3,
+    "attack_reward_percent": 50, # 获得被击败细胞能量的百分比
+    "change_cost": 1,
+    "armor_defense_bonus": 3,
+    "armor_move_surcharge": 1,
+}
+
+
 def on_epoch(summary, tick):
     return {
         "food_regrow": 300,         # 地图中补充资源的次数
@@ -32,18 +48,10 @@ def on_epoch(summary, tick):
         "wildlife": 4,              # 濒危动物每 epoch 迁入的数量；0 为不迁入
         "metabolism_interval": 10, # 每隔多少 tick 扣除 1 点能量；0 为关闭
         "reproduce_enabled": True,
-        "move_cost": 2,             # 每次移动消耗
-        "reproduce_cost": 8,        # 父细胞消耗
-        "reproduce_min_energy": 10,
-        "child_energy": 5,          # 新生细胞初始能量
-        "eat_gain": 5,              # 每次最多摄取；仍受当前位置食物限制
-        "attack_cost": 3,
-        "attack_reward_percent": 50, # 获得被击败细胞能量的百分比
-        "change_cost": 1,
-        "armor_defense_bonus": 3,
-        "armor_move_surcharge": 1,
     }
 ```
+
+经济数值按这个顺序取：命令行 > `server.properties` 里写明的值 > 规则文件的 `WORLD_PARAMETERS` > 引擎默认值。`WORLD_PARAMETERS` 里有未知的名字或超出范围的值时，服务器拒绝启动并说明原因。`on_epoch` 也可以返回这些参数，用来在对局中途改变经济；它每次都会覆盖服主的设置，所以固定不变的数值请写在 `WORLD_PARAMETERS` 里。
 
 世界参数必须是整数；大部分范围为 0–100，新生细胞能量和繁殖门槛为 1–100。超出范围的规则返回值会被忽略。繁殖时父细胞还必须承担实际繁殖成本。整体移动时，每个成员分别支付移动成本与装甲额外成本。
 
@@ -85,7 +93,7 @@ def on_epoch(summary, tick):
 
 ## 编写行动和生态规则
 
-围棋规则位于 `server/worlds/go.py`，是一个普通的世界规则文件。世界规则可以继承 `server/default_world_rules.py` 中的 `on_epoch`、`on_event`、`after_actions` 和 `before_ecology`，也可以自行替换。`deep_dive.py` 同样是规则文件：它通过 MANIFEST 声明感知和可见性，同时通过代码定义资源行为。
+围棋规则位于 `server/worlds/go.py`，是一个普通的世界规则文件。世界规则可以继承 `server/default_world_rules.py` 中的 `on_epoch`、`on_event`、`after_actions` 和 `before_ecology`，也可以自行替换。`MANIFEST` 和 `WORLD_PARAMETERS` 不会随 `on_epoch` 一起继承，每个世界自己声明。`deep_dive.py` 同样是规则文件：它通过 MANIFEST 声明感知和可见性，同时通过代码定义资源行为。
 
 新增可选钩子：
 

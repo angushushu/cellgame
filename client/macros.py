@@ -100,7 +100,7 @@ def _if(name: str, value: int | None = None, negate: bool = False) -> dict:
 
 
 BUILTIN_MACROS = (
-    # Cells are small: a move costs 2 of their few energy, so the marching
+    # Cells are small: every move costs some of their few energy, so the marching
     # macros eat on the way and only march with something in reserve.
     {"id": "move", "name": "移动", "key": "M", "steps": [
         _step("release", _if("at_target", 1)),
