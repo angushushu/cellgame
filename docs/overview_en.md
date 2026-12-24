@@ -123,13 +123,15 @@ Hosts also choose how a match plays ([gameplay settings](../docs/GAMEPLAY_zh.md)
 world-size=384        # map side in tiles, 16-512; empty keeps the preset's size (128 for balanced)
 game-speed=normal     # slow 3 s, normal 1 s, fast 0.5 s per tick; custom uses tick-ms
 spawn-mode=near       # near / spread / random / point (spawn-distance, spawn-x, spawn-y, spawn-radius)
+natives=solo          # a hunting species joins while one person plays alone; empty = solo in balanced and lush, off elsewhere
+seed=                 # empty: a new world every start (the log prints its seed)
 scoreboard=cells      # the map's scoreboard: cells / peak / kills / alive / off; empty = cells unless the map is hidden
 bonded-eat-bonus=2    # extra energy when a connected cell eats
 ```
 
 The `go` preset uses orthogonal connections and a simultaneous, tick-based liberty rule; it is **not** a complete implementation of standard Go. Other presets include `balanced`, `lush`, `challenging`, and `deep-dive`. Custom Python rules can be selected with `world-rules=path/to/rules.py` or the `--world-rules` option. Command-line options take precedence over configuration files when using the packaged entry point.
 
-The world can include biomes, food, berries, lava, and spikes. Wild rabbits, deer and wolves graze, hunt and breed on their own; cells can hunt them with ATTACK, and hungry wolves bite lone cells ([wildlife and 2.5D view](../docs/WILDLIFE_zh.md)). Both web maps can switch between the top-down view and an isometric 2.5D view. Their effects and available rule hooks are described in the [world rules guide](../docs/world_rules_zh.md). The server validates and applies the results of rule hooks; some underlying mechanics remain part of the engine.
+The world can include biomes, food, berries, lava, and spikes. Wild rabbits, deer and wolves graze, hunt and breed on their own; cells can hunt them with ATTACK, and hungry wolves bite lone cells ([wildlife and 2.5D view](../docs/WILDLIFE_zh.md)). Both web maps can switch between the top-down view and an isometric 2.5D view (the species lab starts in 2.5D). Their effects and available rule hooks are described in the [world rules guide](../docs/world_rules_zh.md). The server validates and applies the results of rule hooks; some underlying mechanics remain part of the engine.
 
 ### Perception and privacy
 

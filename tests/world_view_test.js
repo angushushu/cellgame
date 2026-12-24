@@ -212,4 +212,27 @@ assert.strictEqual(button.attrs['aria-pressed'], 'true');
 const restored = new WorldView(canvas(), null, {effectsEnabled:false});
 CellWorldView.attachViewModeButton(restored, {...button, listeners: {}});
 assert.strictEqual(restored.mode, '2.5d');
+// The page can choose the view a newcomer starts with; a stored choice still wins.
+delete stored['cellgame.viewMode'];
+const fresh = new WorldView(canvas(), null, {effectsEnabled:false});
+CellWorldView.attachViewModeButton(fresh, {...button, listeners: {}}, '2.5d');
+assert.strictEqual(fresh.mode, '2.5d');
+stored['cellgame.viewMode'] = '2d';
+CellWorldView.attachViewModeButton(fresh, {...button, listeners: {}}, '2.5d');
+assert.strictEqual(fresh.mode, '2d', 'the player\'s own choice beats the default');
+// The camera finds your own cells: the middle one of all, or the nearest to the view.
+const side = 40, land = new Int32Array(side * side), finder = new WorldView(canvas(), null, {effectsEnabled:false});
+for (const [x, y] of [[20, 20], [22, 20], [24, 20], [34, 34]]) land[y * side + x] = 3;
+land[5 * side + 5] = 7;
+const scene = player => ({width: side, height: side, owners: land, types: new Int32Array(side * side),
+                          food: new Uint8Array(side * side), foodScale: 12, colors: {}, myPlayer: player});
+finder.update(scene(3));
+assert.strictEqual(finder.focusOwn(true), true);
+assert.deepStrictEqual([finder.centerX, finder.centerY, finder.zoom], [24.5, 20.5, 4], 'the own cell nearest to the middle of all');
+finder.setZoom(8); finder.centerX = 34; finder.centerY = 33;
+finder.focusOwn();
+assert.deepStrictEqual([finder.centerX, finder.centerY, finder.zoom], [34.5, 34.5, 8], 'nearest to the view, never zooming out');
+finder.update(scene(9));
+assert.strictEqual(finder.focusOwn(true), false, 'no cells yet');
+assert.deepStrictEqual([finder.centerX, finder.centerY], [34.5, 34.5], 'and then the camera stays');
 console.log('WORLD VIEW TEST PASSED');

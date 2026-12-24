@@ -28,12 +28,12 @@ Create a species and watch it live alongside others in a shared world. Cells can
 
 ## Download and play
 
-CellGame is free and open source. Download `CellGame-<version>.zip` from the [latest release](https://github.com/angushushu/cellgame/releases/latest) (or clone this repository) and unpack it. You need Python **3.10+**; the first start installs the rest.
+CellGame is free and open source. Download the [game as a zip](https://github.com/angushushu/cellgame/archive/refs/heads/main.zip) and unpack it (or clone this repository; versioned builds go to the [releases page](https://github.com/angushushu/cellgame/releases)). You need Python **3.10+**; the first start installs the rest.
 
 - **Windows:** double-click `Start-Game.bat`.
 - **macOS / Linux:** run `./start-game.sh` in a terminal.
 
-To play alone, double-click `Start-Game.bat` on Windows or run `./start-game.sh` on macOS/Linux: it starts the server and the client and opens the [species lab](http://localhost:8081/) in your browser. For multiplayer, the host runs `Start-Server.bat` or `./start-game.sh server` ([world observatory](http://localhost:8080/)) and every player runs `Start-Client.bat` or `./start-game.sh client`. To join another host, enter its WebSocket address under "连接与资料" in the species lab.
+To play alone, double-click `Start-Game.bat` on Windows or run `./start-game.sh` on macOS/Linux: it starts the server and the client and opens the [species lab](http://localhost:8081/) in your browser. The camera starts on your cells, short cards on the map walk you through the first game, and a native hunting species soon arrives as an opponent. For multiplayer, the host runs `Start-Server.bat` or `./start-game.sh server` ([world observatory](http://localhost:8080/)) and every player runs `Start-Client.bat` or `./start-game.sh client`. To join another host, enter its WebSocket address under "连接与资料" in the species lab.
 
 <details>
 <summary>Manual setup</summary>

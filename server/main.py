@@ -20,8 +20,8 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cellgame.server.net import GameServer
-from cellgame.server.settings import (GAME_MODES, PRESETS, SCOREBOARD_CHOICES, SERVER_OPTIONS, SPAWN_MODES,
-                                      SPEEDS, TITLE, check_scoreboard_title, resolve_scoreboard,
+from cellgame.server.settings import (GAME_MODES, NATIVE_CHOICES, NATIVE_WORLDS, PRESETS, SCOREBOARD_CHOICES,
+                                      SERVER_OPTIONS, SPAWN_MODES, SPEEDS, TITLE, check_scoreboard_title, resolve_scoreboard,
                                       resolve_server_settings)
 from cellgame.server.leaderboard import objective_title
 from cellgame.server.sim_process import sim_loop
@@ -118,12 +118,13 @@ def build_parser():
     ap.add_argument("--leaderboard", choices=("on", "off"), help="old switch: on = --scoreboard cells")
     ap.add_argument("--game-mode", choices=GAME_MODES,
                     help="mixed: species programs and live commands / auto: programs only / manual: commands only")
+    ap.add_argument("--natives", choices=NATIVE_CHOICES, help="solo: a hunting species joins while one person plays alone; default: solo in balanced and lush worlds")
     ap.add_argument("--go-rules", choices=("on", "off"), help="围棋式四邻域与无气消亡")
     world_options = ap.add_mutually_exclusive_group()
     world_options.add_argument("--world-rules", help="path to a custom world rules file")
     world_options.add_argument("--world-preset", choices=PRESETS, help="choose a bundled world preset")
     ap.add_argument("--seed", type=int,
-                    help="world seed; defaults to 0, or to a random seed when the map is private")
+                    help="world seed; a new random world every start by default")
     ap.add_argument("--record", help="save world playback as a new JSONL file")
     ap.add_argument("--perception", choices=PERCEPTION_MODELS, help="perception model; legacy keeps 0.1.x behavior")
     ap.add_argument("--sense-radius", type=int, help="radius (radius model) or external radius (blanket model)")
@@ -194,6 +195,13 @@ def spawn_point(settings, manifest):
     return x, y
 
 
+def resolve_natives(settings):
+    if settings["game_mode"] == "manual":
+        return "off"                     # species programs do not run in a manual world
+    tuned = not settings["world_rules"] and settings["world_preset"] in NATIVE_WORLDS
+    return settings["natives"] or ("solo" if tuned else "off")
+
+
 def describe_scoreboard(settings):
     if settings["scoreboard"] == "off":
         return "关"
@@ -230,6 +238,7 @@ def describe(settings, manifest, world_parameters):
         f"  出生      {describe_spawn(settings, manifest)}",
         f"  计分板    {describe_scoreboard(settings)}",
         f"  游戏模式   {GAME_MODE_LABELS[settings['game_mode']]}",
+        f"  原住民    {'一个人玩时来一个' if settings['natives'] == 'solo' else '没有'}",
         f"  地址      ws://{settings['host']}:{settings['port']}   观察页 http://localhost:{settings['http_port']}/",
     ])
 
@@ -260,13 +269,16 @@ def main():
     problem = check_scoreboard_title(settings["scoreboard_title"]) or check_play_settings(settings, manifest)
     if problem:
         ap.error(problem)
-    if settings["seed"] is None:
-        # A known seed would let players rebuild a private world's food map.
-        private = manifest["visibility"]["spectator"] != "full"
-        settings["seed"] = secrets.randbelow(2 ** 31) if private else 0
+    settings["natives"] = resolve_natives(settings)
+    fixed_seed = settings["seed"] is not None
+    if not fixed_seed:
+        settings["seed"] = secrets.randbelow(2 ** 31)
     if args.check_config:
         print("[server] 设置有效：\n" + describe(settings, manifest, world_parameters), flush=True)
         return
+    # A known seed would let players rebuild a private world's food map.
+    if not fixed_seed and manifest["visibility"]["spectator"] == "full":
+        print(f"[server] 这个世界的种子是 {settings['seed']}；想再来一次，在 server.properties 里写 seed={settings['seed']}", flush=True)
     run_server(settings, manifest, world_parameters)
 
 
@@ -314,7 +326,7 @@ def run_server(settings, manifest, world_parameters):
                             "scoreboard": settings["scoreboard"],
                             "scoreboard_title": (None if settings["scoreboard"] == "off" else
                                                  settings["scoreboard_title"] or objective_title(settings["scoreboard"])),
-                            "game_mode": settings["game_mode"],
+                            "game_mode": settings["game_mode"], "natives": settings["natives"],
                         }, manifest=manifest)
 
     def shutdown(*_):

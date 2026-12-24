@@ -29,6 +29,7 @@ from cellgame.shared.protocol import array_to_b64, decode_msg, encode_msg, integ
 from cellgame.shared.contract import PROTOCOL_VERSION, CONTRACT_VERSION, MAX_SILENT_TICKS, describe_contract, protocol_schema, negotiate_protocol
 from cellgame.shared.tick_utils import apply_delta
 from .leaderboard import OBJECTIVE_FIELDS, Leaderboard
+from .natives import Natives
 
 LEAVE_TEXT = {"disconnect": "离开了世界", "timeout": "超时掉线了"}
 
@@ -36,6 +37,7 @@ try:
     from websockets.asyncio.server import serve
 except ImportError:  # websockets < 13
     from websockets.server import serve
+from websockets.exceptions import ConnectionClosed
 
 
 
@@ -137,10 +139,13 @@ class GameServer:
     # -- websocket handlers --------------------------------------------------
     async def handler(self, ws, path_arg=None):
         path = _ws_path(ws, path_arg)
-        if path == "/spectate":
-            await self.handle_spectator(ws)
-        else:
-            await self.handle_game(ws)
+        try:
+            if path == "/spectate":
+                await self.handle_spectator(ws)
+            else:
+                await self.handle_game(ws)
+        except ConnectionClosed:
+            pass    # a closed browser or client window is a normal way to leave
 
     async def handle_game(self, ws):
         pid = None
@@ -382,6 +387,10 @@ class GameServer:
         self.chat_history.append(message)
         await self.broadcast(encode_msg("chat_message", **message))
 
+    def cells_of(self, pid):
+        """A player's cells at the last tick (0 for an unknown player)."""
+        return int(self.latest_summary.get("cells_per_player", {}).get(pid, 0))
+
     async def announce_extinctions(self):
         """Tell everyone when a species dies out; a hidden map keeps this secret."""
         cells = self.latest_summary.get("cells_per_player", {})
@@ -591,6 +600,8 @@ class GameServer:
         asyncio.create_task(self.sim_event_pump())
         if self.sim_proc is not None:
             asyncio.create_task(self.watchdog())
+        if self.world_config.get("natives") == "solo":
+            self.natives = asyncio.create_task(Natives(self).run())   # kept: tasks are weakly referenced
         async with serve(self.handler, self.host, self.port,
                       max_size=32 * 1024 * 1024):  # full snapshots are ~2MB
             self.log(f"game server listening on ws://{self.host}:{self.port}")

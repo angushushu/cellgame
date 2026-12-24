@@ -41,7 +41,7 @@ DIRECTIONS = [(dx, dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if (dx, dy) != 
 
 class WorldState:
     def __init__(self, w=256, h=256, seed=0):
-        self.w, self.h = w, h
+        self.w, self.h, self.seed = w, h, seed
         self.arrays = WorldArrays(w, h)
         self.tick = 0
         self.version = 0
@@ -257,8 +257,8 @@ class WorldState:
     # -- player lifecycle -------------------------------------------------
     def spawn_player(self, player_id, species_id, count=20, seed=None):
         """Place a starting cluster where the world's spawn rules say (spawning.py)."""
-        rng = np.random.default_rng(seed if seed is not None else player_id * 7919 + 13)
-        cx, cy = choose_center(self.arrays.owner, player_id, self.spawn_rules, rng)
+        rng = np.random.default_rng(seed if seed is not None else (player_id * 7919 + 13, self.seed or 0))
+        cx, cy = choose_center(self.arrays.owner, player_id, self.spawn_rules, rng, self.arrays.env_food)
         placed = 0
         tries = 0
         while placed < count and tries < count * 200:

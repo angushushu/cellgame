@@ -68,6 +68,7 @@ def check(path, client=False):
         assert 'id="behaviorPanel"' in html and 'id="generatedCode"' in html
         assert {"presets", "speciesOutline", "speciesSettings", "speciesDialog", "flowDialog", "macroCodeDialog"} <= set(page.ids)
         assert '<script src="/species-editor.js">' in html and "new CellSpeciesEditor.SpeciesEditor(" in script
+        assert "firstSteps" in page.ids and '<script src="/first-steps.js">' in html
         assert "serviceUrl" in page.ids and "previewBtn" in page.ids
     else:
         function = re.search(r"function buildLaunchCommand\(\)\{[^\n]+\}", script)
@@ -79,7 +80,7 @@ def check(path, client=False):
             "worldHttpPort": {"value": "8082"}, "worldSpeed": {"value": "fast"}, "worldSize": {"value": "384"},
             "worldSpawnMode": {"value": "near"}, "worldSpawnDistance": {"value": "30"}, "worldSpawnRadius": {"value": "24"},
             "worldSpawnX": {"value": ""}, "worldSpawnY": {"value": ""}, "worldScoreboard": {"value": "off"},
-            "worldGameMode": {"value": "manual"},
+            "worldGameMode": {"value": "manual"}, "worldNatives": {"value": ""},
             "worldBondedEatBonus": {"value": "2"},
             "worldPreset": {"value": "lush"}, "setupMessage": {}, "launchCommand": {},
             "copyCommand": {}, "launchHelp": {}, "worldRulePath": {"value": ""},
@@ -100,6 +101,8 @@ def check(path, client=False):
               + "if (!nodes.launchCommand.hidden) throw Error('spawn point outside the map accepted');"
               + "nodes.worldSpawnMode.value='near'; nodes.worldSpawnX.value='';"
               + "if (!nodes.launchCommand.textContent.includes('--move-cost 2') || !nodes.launchCommand.textContent.includes('--eat-gain 5') || !nodes.launchCommand.textContent.includes('--push-cost 0') || !nodes.launchCommand.textContent.includes('--block-attack-cost 3')) throw Error('missing economic options');"
+              + "nodes.worldNatives.value='off'; nodes.worldSeed.value=''; buildLaunchCommand();"
+              + "if (!nodes.launchCommand.textContent.includes('--game-mode manual --natives off --spawn-mode near') || nodes.launchCommand.textContent.includes('--seed')) throw Error('bad natives or empty seed: '+nodes.launchCommand.textContent);"
               + "nodes.worldHttpPort.value='8766'; buildLaunchCommand();"
               + "if (!nodes.launchCommand.hidden) throw Error('invalid ports accepted');")
         subprocess.run(["node", "-e", js], text=True, encoding="utf-8", check=True)
@@ -114,7 +117,7 @@ def main():
     assert css.count("{") == css.count("}"), "unbalanced braces in ui.css"
     for name in (".topbar", ".panel", ".btn", ".tabs", ".theme-toggle", "[data-theme=light]", ".map-frame", ".map-hud", ".stats", ".organism-tooltip"):
         assert name in css, f"ui.css lacks {name}"
-    for name in ("world_view.js", "world_view_models.js", "world_view_25d.js", "theme.js"):
+    for name in ("first_steps.js", "world_view.js", "world_view_models.js", "world_view_25d.js", "theme.js"):
         subprocess.run(["node", "--check", str(ROOT / "shared" / name)], check=True)
     subprocess.run(["node", str(ROOT / "tests" / "world_view_test.js")], check=True)
     print("UI CONTRACT TEST PASSED")

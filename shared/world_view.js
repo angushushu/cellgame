@@ -260,6 +260,24 @@
       this.centerY = this.height / 2;
       this.setZoom(1);
     }
+    /* Look at your own cells: the one nearest to what is on screen, or with
+       fromMiddle the middle of all of them. False when none is in sight. */
+    focusOwn(fromMiddle = false) {
+      const d = this.data;
+      if (!d || !d.myPlayer) return false;
+      const own = [];
+      for (let i = 0; i < d.owners.length; i++) {
+        if (d.owners[i] === d.myPlayer && (!d.seen || d.seen[i] === 1)) own.push([i % this.width, Math.floor(i / this.width)]);
+      }
+      if (!own.length) return false;
+      const mean = k => own.reduce((sum, cell) => sum + cell[k], 0) / own.length;
+      const [fx, fy] = fromMiddle ? [mean(0), mean(1)] : [this.centerX, this.centerY];
+      const away = ([x, y]) => (x - fx) ** 2 + (y - fy) ** 2;
+      const [x, y] = own.reduce((best, cell) => (away(cell) < away(best) ? cell : best));
+      this.centerX = x + .5; this.centerY = y + .5;
+      this.setZoom(Math.max(4, this.zoom));
+      return true;
+    }
     setEffectsEnabled(enabled) {
       this.effectsEnabled = !!enabled;
       if (!this.effectsEnabled) {
@@ -580,7 +598,7 @@
     root.setInterval(() => { if (current) load(); }, 1200);
   }
   /* A button that flips the view between 2D and 2.5D and remembers the choice. */
-  function attachViewModeButton(view, button) {
+  function attachViewModeButton(view, button, initial = '2d') {
     const key = 'cellgame.viewMode';
     let stored = null;
     try { stored = root.localStorage && root.localStorage.getItem(key); } catch (_) { stored = null; }
@@ -588,7 +606,7 @@
       button.textContent = '视角：' + (view.mode === '2.5d' ? '2.5D' : '2D');
       button.setAttribute('aria-pressed', String(view.mode === '2.5d'));
     };
-    if (MODES.includes(stored)) view.setMode(stored);
+    view.setMode(MODES.includes(stored) ? stored : initial);
     sync();
     button.addEventListener('click', () => {
       view.setMode(view.mode === '2.5d' ? '2d' : '2.5d');
