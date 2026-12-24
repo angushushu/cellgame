@@ -127,13 +127,14 @@ class OrderBook:
     (commands are applied here); the bundled client follows it.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, allow_code=True) -> None:
         self.lock = threading.Lock()
-        self.runner = MacroRunner()
+        self.runner = MacroRunner() if allow_code else None
         self.reset()
 
     def close(self) -> None:
-        self.runner.close()
+        if self.runner is not None:
+            self.runner.close()
 
     def reset(self) -> None:
         with self.lock:
@@ -194,6 +195,8 @@ class OrderBook:
     def issue(self, raw_macro: Any, raw_target: Any) -> dict:
         macro = validate_macro(raw_macro)
         if "code" in macro:
+            if self.runner is None:
+                raise ValueError("安卓试玩版不支持代码宏")
             try:
                 self.runner.ensure()
             except (TimeoutError, OSError) as exc:

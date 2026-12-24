@@ -240,4 +240,26 @@ assert.deepStrictEqual([finder.centerX, finder.centerY, finder.zoom], [34.5, 34.
 finder.update(scene(9));
 assert.strictEqual(finder.focusOwn(true), false, 'no cells yet');
 assert.deepStrictEqual([finder.centerX, finder.centerY], [34.5, 34.5], 'and then the camera stays');
+// Two fingers zoom around the point between them; the one that stays goes on dragging.
+const listeners = {}, glass = {...canvas(), addEventListener(name, call) { (listeners[name] = listeners[name] || []).push(call); }};
+const touchView = new WorldView(glass, null, {effectsEnabled: false});
+touchView.update(scene(3)); touchView.setZoom(2);
+const touch = (name, id, x, y) => {
+  let stopped = false;
+  const event = {pointerType: 'touch', pointerId: id, button: 0, buttons: 1, clientX: x, clientY: y, preventDefault() {}, stopImmediatePropagation() { stopped = true; }};
+  for (const call of listeners[name]) if (!stopped) call(event);
+};
+touch('pointerdown', 1, 200, 256); touch('pointerdown', 2, 300, 256);
+const between = touchView.screenToWorld(250 / 512, .5);
+touch('pointermove', 1, 150, 256); touch('pointermove', 2, 350, 256);
+assert(Math.abs(touchView.zoom - 4) < 1e-9, 'twice as far apart, twice as large');
+const still = touchView.screenToWorld(250 / 512, .5);
+assert(Math.hypot(still.x - between.x, still.y - between.y) < .3, 'the land between the fingers stays there');
+touch('pointerup', 2, 350, 256);
+const kept = touchView.screenToWorld(150 / 512, .5);
+touch('pointermove', 1, 180, 256);
+const moved = touchView.screenToWorld(180 / 512, .5);
+assert(Math.hypot(moved.x - kept.x, moved.y - kept.y) < 1e-6 && Math.abs(touchView.zoom - 4) < 1e-9);
+touch('pointerup', 1, 180, 256);
+assert(!touchView.drag && !touchView.turning);
 console.log('WORLD VIEW TEST PASSED');

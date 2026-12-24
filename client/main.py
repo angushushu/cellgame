@@ -47,8 +47,8 @@ def apply_config(ap, args):
         base = path.parent
     for key, value in resolve_client_settings(args, props, base).items():
         setattr(args, key, value)
-    if not 1 <= args.http_port <= 65535:
-        ap.error("web-port 需要 1–65535")
+    if not 0 <= args.http_port <= 65535:
+        ap.error("--http-port 需要 0–65535（0 表示自动分配）")
 
 
 async def headless_main(args):
@@ -162,7 +162,7 @@ def main():
     console = ConsoleServer(state, executor, client, port=args.http_port)
     console.start()
     if args.open_browser:
-        webbrowser.open(f"http://localhost:{args.http_port}/")
+        webbrowser.open(f"http://localhost:{console.port}/")
     try:
         asyncio.run(runner())
     finally:

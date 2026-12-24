@@ -68,4 +68,10 @@ const refusing = {getItem() { throw new Error('denied'); }, setItem() { throw ne
 const guest = make({storage: refusing});
 guest.steps.update(playing); press(guest.card, 0);
 assert.strictEqual(guest.card.hidden, true, 'works without storage');
+// On a phone there is no right button, and its client has no preview.
+const words = STEPS[STEPS.length - 1].text;
+assert.ok(words()[0].includes('右键'));
+globalThis.matchMedia = () => ({matches: true});
+assert.ok(!words()[0].includes('右键') && !words()[0].includes('预览') && words()[0].includes('手指'));
+delete globalThis.matchMedia;
 console.log('FIRST STEPS TEST PASSED');

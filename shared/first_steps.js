@@ -14,16 +14,18 @@
 (function (root) {
   'use strict';
   const KEY = 'cellgame.firstSteps';
+  const touch = () => !!root.matchMedia && root.matchMedia('(pointer: coarse)').matches;
+  const small = () => !!root.matchMedia && root.matchMedia('(max-width: 1060px)').matches;   // one column: the map comes first (console.html)
   const STEPS = [
     {id: 'watch', title: '这些是你的细胞', next: '下一步',
-     text: () => ['own', '这种颜色的都是。它们已经在自己觅食、繁殖：每个细胞都照左边的流程图行动，不用你操控。']},
+     text: () => ['own', '这种颜色的都是。它们已经在自己觅食、繁殖：每个细胞都照' + (small() ? '下面' : '左边') + '的流程图行动，不用你操控。']},
     {id: 'design', title: '换一种活法', next: '先不换',
-     text: () => ['在左边选“觅食者”，再点“应用到世界”。细胞不会重来，下一刻就照新的流程图行动。']},
+     text: () => ['在' + (small() ? '下面' : '左边') + '选“觅食者”，再点“应用到世界”。细胞不会重来，下一刻就照新的流程图行动。']},
     {id: 'rivals', title: '你不会一直独占这里', next: '下一步',
      text: rival => (rival ? ['rival', '这种颜色的是' + rival.name + '。'] : ['别的物种随时会来。'])
        .concat('大家抢同一片食物，相遇时能量高的可以吃掉低的。右上角比细胞数；全灭了可以重新播种。')},
     {id: 'edit', title: '设计你自己的物种', next: '开始玩',
-     text: () => ['点流程图里的任意一步，就能改数字、换方块。拿不准时先“预览 200 步”。想亲自指挥，在地图上按住右键圈住细胞。']},
+     text: () => ['点流程图里的任意一步，就能改数字、换方块。' + (touch() ? '想亲自指挥，点地图下面的“地图：拖动”换成圈选，再用手指圈住细胞。' : '拿不准时先“预览 200 步”。想亲自指挥，在地图上按住右键圈住细胞。')]},
   ];
 
   function el(tag, className, text) {

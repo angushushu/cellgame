@@ -195,6 +195,7 @@ input[type=range]:focus-visible{outline-offset:1px}
 .first-steps-close:hover{color:var(--text)}
 .first-steps p{margin:6px 0 10px}
 .first-steps .swatch{display:inline-block;width:11px;height:11px;margin:0 6px 0 1px;border-radius:50%;vertical-align:-1px}
+@media(max-height:560px) and (pointer:coarse){.first-steps{bottom:6px;width:min(560px,calc(100% - 12px));padding:7px 10px}.first-steps p{margin:3px 0 6px}.first-steps-close{padding:6px 10px;margin:-6px -6px -6px auto}}
 .nudge{outline:2px solid var(--text);outline-offset:5px}
 .map-empty{position:absolute;inset:0;z-index:2;display:grid;place-content:center;justify-items:center;gap:6px;text-align:center;
   pointer-events:none;color:var(--muted);padding:24px;background:var(--bg)}
