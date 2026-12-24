@@ -7,8 +7,10 @@ server through a thread-safe ClientState.
 """
 import asyncio
 import base64
+import ipaddress
 import threading
 import time
+from urllib.parse import urlsplit
 
 import numpy as np
 
@@ -30,6 +32,15 @@ try:
 except ImportError:  # websockets < 13
     from websockets.client import connect
 
+
+def compression_for(url):
+    """Squeeze messages only when they travel: on the same computer that is time lost on both ends."""
+    host = urlsplit(url).hostname or ""
+    try:
+        here = host == "localhost" or ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        here = False
+    return None if here else "deflate"
 
 
 LEADERBOARD_ROWS = 50
@@ -171,7 +182,7 @@ class GameClient:
 
     async def _connect_session(self, url, player_name):
         st = self.state
-        async with connect(url, max_size=32 * 1024 * 1024) as ws:
+        async with connect(url, max_size=32 * 1024 * 1024, compression=compression_for(url)) as ws:
             st.ws = ws
             st.loop = asyncio.get_running_loop()
             with st.lock:

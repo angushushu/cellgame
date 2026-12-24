@@ -155,7 +155,7 @@ tick 必须与请求相同且为整数；actions 必须是列表，最多等于�
 | `on_event(event, world_view)` | 本轮 counts、summary；返回事件命令 | 生态处理及玩家进出之后 |
 | `on_epoch(summary, tick)` | 返回参数字典 | on_event 之后，默认每 10 tick |
 
-玩家意图经过 filter 后仍须通过内核校验。WorldView 提供 width、height、get_region(x,y,w,h)；区域与世界交集返回二维数组副本，完全越界为空，负宽高拒绝，包含 cell_id 方便防止误作用到替代细胞。修改副本不会修改世界。
+玩家意图经过 filter 后仍须通过内核校验。WorldView 提供 width、height、get_region(x,y,w,h,fields=None)；fields 指定要复制的图层，省略时为全部，未知图层名会被拒绝；区域与世界交集返回二维数组副本，完全越界为空，负宽高拒绝，包含 cell_id 方便防止误作用到替代细胞。修改副本不会修改世界。
 
 after_actions / before_ecology 的命令为 kill 或 adjust_energy，支持可选 cell_id；能量变动为 -100..100 的整数。整批最多 2×世界面积条，全部验证成功才执行；失效 cell_id 直接跳过。on_event 独立支持 add_food（0..100）和 set_reproduction，最多处理前 1000 条，非法条目忽略。on_epoch 参数范围见 `world_rules_zh.md`。这些现有命令集合分别保留，不能互换。
 

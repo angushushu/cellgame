@@ -55,7 +55,7 @@ def on_epoch(summary, tick):
 
 世界参数必须是整数；大部分范围为 0–100，新生细胞能量和繁殖门槛为 1–100。超出范围的规则返回值会被忽略。繁殖时父细胞还必须承担实际繁殖成本。整体移动时，每个成员分别支付移动成本与装甲额外成本。
 
-可选地定义 `on_event(event, world_view)`，返回 `[{"type":"add_food", "x": 10, "y": 10, "amount": 5}]` 或 `[{"type":"set_reproduction", "enabled": False}]`。`world_view.get_region(x,y,w,h)` 提供区域副本。
+可选地定义 `on_event(event, world_view)`，返回 `[{"type":"add_food", "x": 10, "y": 10, "amount": 5}]` 或 `[{"type":"set_reproduction", "enabled": False}]`。`world_view.get_region(x,y,w,h)` 提供区域副本；地图大时可以只取用得到的图层，例如 `get_region(0, 0, world_view.width, world_view.height, fields=("owner", "env_material"))`，会快一些。
 
 ## 有机体与血缘
 

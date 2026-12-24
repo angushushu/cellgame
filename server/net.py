@@ -438,9 +438,11 @@ class GameServer:
             elif kind == "delta":
                 delta = event[1]
                 self.apply_delta_to_mirror(delta)
-                await self.broadcast(encode_msg("world_delta", **delta),
-                                     include_players=self.legacy,
-                                     include_spectators=self.map_public)
+                # Whole map layers: only worth writing out when somebody receives them.
+                if (self.legacy and self.players) or (self.map_public and self.spectators):
+                    await self.broadcast(encode_msg("world_delta", **delta),
+                                         include_players=self.legacy,
+                                         include_spectators=self.map_public)
             elif kind == "player_joined":
                 _, pid, name, *extra = event
                 info = self.players.get(pid)

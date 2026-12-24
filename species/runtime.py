@@ -10,6 +10,7 @@ import inspect
 import numpy as np
 
 from cellgame.shared.models import INTENTION_DTYPE, MAX_ACTION
+from cellgame.shared.observation import tile_keys
 from cellgame.shared.protocol import integer_rows
 
 from cellgame.species.simple import run_cells
@@ -73,9 +74,8 @@ def to_intentions(result, cells=None, world_w=256, world_h=256):
         & (arr[:, 2] >= 0) & (arr[:, 2] < world_w) & (arr[:, 3] >= 0) & (arr[:, 3] < world_h)
     ok &= (arr[:, 6] >= 0) & (arr[:, 6] <= 2147483647)
     if cells is not None:
-        owned = set(zip(cells[:, 0].astype(int), cells[:, 1].astype(int)))
-        ok &= np.array([(int(x), int(y)) in owned
-                        for x, y in zip(arr[:, 0], arr[:, 1])], dtype=bool)
+        own = np.asarray(cells)
+        ok &= np.isin(tile_keys(arr[:, 0], arr[:, 1]), tile_keys(own[:, 0], own[:, 1]))
     arr = arr[ok]
     out = np.empty(len(arr), dtype=INTENTION_DTYPE)
     if len(arr):
