@@ -16,7 +16,7 @@ const saved = {};
 global.document = {createElement() { return canvas(); }};
 global.localStorage = {getItem(key) { return saved[key] || null; }};
 const load = name => require(path.join(__dirname, '..', 'shared', name + '.js'));
-for (const name of ['world_view', 'world_view_models', 'world_view_25d', 'gl_meshes', 'gl_sculpt', 'gl_animals', 'gl_nature', 'gl_shaders', 'gl_terrain', 'gl_scene', 'gl_renderer']) load(name);
+for (const name of ['world_view', 'world_view_models', 'world_view_25d', 'gl_meshes', 'gl_sculpt', 'gl_animals', 'gl_leaves', 'gl_nature', 'gl_shaders', 'gl_terrain', 'gl_scene', 'gl_renderer']) load(name);
 const V = global.CellWorldView, G = V.GL;
 const {inView} = G.Renderer.prototype;
 /* A renderer that only counts, in place of the one that needs WebGL. */
@@ -45,7 +45,7 @@ G.finish(refining);
 for (const [name, entry] of Object.entries(library)) {
   if (name === 'animals' || name === 'animal') for (const kind of [1, 2, 3]) checkMesh(name + ' ' + kind, name === 'animal' ? entry[kind] : entry[kind].mesh);
   else if (name === 'far') for (const [far, meshes] of Object.entries(entry)) meshes.forEach((mesh, k) => { checkMesh('far ' + far, mesh); assert(mesh.count < library[far][k].count, 'far ' + far + ' is simpler'); });
-  else if (name === 'near') for (const [near, meshes] of Object.entries(entry)) for (const [k, mesh] of Object.entries(meshes)) { checkMesh('near ' + near, mesh); assert(mesh.count > library[near][k].count, 'near ' + near + ' is finer'); }
+  else if (name === 'near') { for (const [near, meshes] of Object.entries(entry)) if (near !== 'leaves') for (const [k, mesh] of Object.entries(meshes)) { checkMesh('near ' + near, mesh); assert(library[near][k] && mesh.count < 60000, 'near ' + near); } }
   else entry.forEach(mesh => checkMesh(name, mesh));
 }
 
@@ -53,6 +53,30 @@ for (const [name, entry] of Object.entries(library)) {
 const parts = mesh => new Set(Array.from({length: mesh.count}, (_, i) => mesh.vertices[i * G.STRIDE + 11]));
 assert.deepStrictEqual([...parts(library.eyes[0])].sort(), [0, 1]);
 assert([...library.dune, ...library.far.dune].every(mesh => [...parts(mesh)].join() === '-1') && [...parts(library.rock[0])].join() === '0');
+
+// Leaves: four pictures in one sheet that do not touch, and cards that lie within one of them.
+const sheet = library.near.leaves, cover = (x, y) => sheet.data[(y * sheet.size + x) * 4], half = sheet.size / 2;
+assert(sheet.data.length === sheet.size ** 2 * 4);
+for (let q = 0; q < 4; q++) {
+  let full = 0;
+  for (let y = 0; y < half; y++) for (let x = 0; x < half; x++) {
+    const c = cover((q & 1) * half + x, (q >> 1) * half + y); full += c > 128;
+    assert(!c || Math.min(x, y, half - 1 - x, half - 1 - y) > 0, 'picture ' + q + ' stays off its edge');
+  }
+  assert(full / half ** 2 > .2 && full / half ** 2 < .8, `picture ${q}: ${full / half ** 2}`);
+}
+for (const [kind, picture] of [['conifer', G.SPRUCE], ['broadleaf', G.CLUMP], ['palm', G.FROND], ['bush', G.ROUND]]) for (const mesh of library.near[kind]) {
+  const v = mesh.vertices; let cards = 0;
+  for (let i = 0; i < mesh.count; i += 3) {
+    const codes = [0, 1, 2].map(k => v[(i + k) * G.STRIDE + 11] - 2);
+    if (codes[0] < 0) { assert(codes.every(c => c < 0)); continue; }
+    cards++;
+    assert(codes.every(c => Number.isInteger(c) && Math.floor(c / 25) === picture), kind + ' uses its own picture');
+    const [a, b, c] = codes.map(code => [Math.floor(code % 25 / 5), code % 5]);
+    assert(Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) > 0, kind + ' has a card without a picture');
+  }
+  assert(cards > 100, kind + ' has leaves');
+}
 
 // A dune rises slowly on the wind's side and falls steeply behind its crest.
 for (const mesh of library.dune) {
@@ -210,8 +234,8 @@ assert(inView.call(viewer, 'crowd', crowd, camera, 1, (d, i) => d[i + 7] === 2).
 // -- grass: none from afar, never more than the quality allows, always around the view --
 assert.strictEqual(G.meadow(far, W, H, 200), null);
 const low = new G.Camera([20, 1, 15], 22, .8, .7, 800, 600), field = G.meadow(low, W, H, 200);
-assert(field.grown > 0 && field.side <= 200 && field.first.every(Number.isInteger));
-field.first.forEach((first, k) => { const from = first * G.TUFT, to = (first + field.side) * G.TUFT, middle = [20, 15][k]; assert(from < middle && middle < to); });
+assert(field.grown > 0 && field.side <= 200);
+[field.x, field.y].forEach((at, k) => assert(Math.abs(at - [20, 15][k]) < field.side * G.TUFT / 2));
 assert.strictEqual(G.meadow(low, W, H, 12).side, 12);
 for (const [x, y] of [[0, 0], [800, 0], [0, 600], [800, 600]]) {
   const p = low.ground(x, y, 1), on = [Math.max(0, Math.min(W, p.x)), Math.max(0, Math.min(H, p.y))];
@@ -219,6 +243,19 @@ for (const [x, y] of [[0, 0], [800, 0], [0, 600], [800, 600]]) {
 }
 const middling = new G.Camera([20, 1, 15], 60, .8, .7, 800, 600);
 assert(G.meadow(middling, W, H, 200) && G.meadow(middling, W, H, 200, G.SHORT) === null && G.meadow(low, W, H, 200, G.SHORT).grown > 0, 'short grass fills the gaps only close by');
+// Patches of grass: every tuft that can be seen on grassland belongs to one, and there are few others.
+const plain = new G.Terrain(W, H), mixed = world(d => { d.biomes.fill(1); for (let y = 0; y < H; y++) for (let x = 24; x < W; x++) d.biomes[at(x, y)] = 3; });
+plain.update(mixed);
+const near = new G.Camera([22, 1, 15], 14, .8, .7, 800, 600), turf = G.meadow(near, W, H, 200), found = G.patches(turf, near, plain), size = G.PATCH * G.TUFT;
+const held = new Set(); for (let k = 0; k < found.length; k += 2) { assert(found[k] % G.PATCH === 0 && found[k + 1] % G.PATCH === 0); held.add(found[k] / G.PATCH + ',' + found[k + 1] / G.PATCH); }
+let covered = 0;
+for (let px = 0; px <= 800; px += 40) for (let py = 0; py <= 600; py += 40) {
+  const p = near.ground(px, py, plain.heightAt(near.target[0], near.target[2]));
+  if (p.x < 0 || p.y < 0 || p.x >= 23 || p.y >= H || Math.hypot(p.x - turf.x, p.y - turf.y) > turf.side * G.TUFT / 2) continue;
+  covered++; assert(held.has(Math.floor(p.x / size) + ',' + Math.floor(p.y / size)), `no grass at ${p.x}, ${p.y}`);
+}
+assert(covered > 30 && [...held].every(key => Number(key.split(',')[0]) * size < 28), 'and none is planted in the desert');
+assert(held.size * G.PATCH ** 2 < .6 * turf.side ** 2, `${held.size} patches for ${turf.side}`);
 assert.strictEqual(G.meadow(low, W, H, 0), null, 'the cheapest qualities have no blades');
 assert(G.QUALITY.every((q, k) => !k || (q.grass <= G.QUALITY[k - 1].grass && q.pixels <= G.QUALITY[k - 1].pixels)));
 const cheapest = G.QUALITY[G.QUALITY.length - 1];

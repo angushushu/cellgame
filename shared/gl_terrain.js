@@ -10,7 +10,7 @@
   'use strict';
   const V = root.CellWorldView;
   if (!V || !V.GL) return;
-  const CHUNK = 16, PROP_FLOATS = 16;
+  const CHUNK = 16, PROP_FLOATS = 16, TURF = 4;
   const FOREST = 2, DESERT = 3, TUNDRA = 4;
   const WOOD = 1, STONE = 2, SAND = 3, BERRY = 1, LAVA = 2, THORN = 3;
   const LONG_AGO = -100;
@@ -76,6 +76,13 @@
         if (m === LAVA) { this.biome[i * 4 + 3] = 255; pit[i] = 1; }
         lift[i] = b === TUNDRA ? 1.35 : b === FOREST ? .42 : b === DESERT ? -.12 : 0;
       }
+      // Where grass can grow, in squares of TURF tiles; the edges of the land wander by up to two tiles.
+      const cols = Math.ceil(W / TURF), rows = Math.ceil(H / TURF); this.grown = new Uint8Array(cols * rows); this.columns = cols;
+      for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+        const k = (y * W + x) * 4;
+        if (this.biome[k + 1] || this.biome[k + 2] || this.biome[k + 3] || (d.seen && !d.seen[y * W + x])) continue;
+        for (const i of [Math.max(0, x - 2), Math.min(W - 1, x + 2)]) for (const j of [Math.max(0, y - 2), Math.min(H - 1, y + 2)]) this.grown[Math.floor(j / TURF) * cols + Math.floor(i / TURF)] = 1;
+      }
       const raised = blur(blur(lift, W, H, 2), W, H, 2), sunk = blur(pit, W, H, 1);
       for (let y = 0; y <= H; y++) for (let x = 0; x <= W; x++) {
         let r = 0, s = 0, n = 0, dry = 0;
@@ -88,6 +95,13 @@
         this.heights[y * (W + 1) + x] = hills + r / n + ripple - .42 * s / n;
       }
       this.middle = this.heights.reduce((sum, h) => sum + h, 0) / this.heights.length;
+    }
+    /* Whether grass can grow anywhere between two corners. */
+    turf(x0, y0, x1, y1) {
+      const cell = (v, size) => Math.floor(Math.max(0, Math.min(size - 1, v)) / TURF);
+      if (x1 <= 0 || y1 <= 0 || x0 >= this.width || y0 >= this.height) return false;
+      for (let j = cell(y0, this.height); j <= cell(y1, this.height); j++) for (let i = cell(x0, this.width); i <= cell(x1, this.width); i++) if (this.grown[j * this.columns + i]) return true;
+      return false;
     }
     shadeBlocks(d) {
       const W = this.width, H = this.height, weight = [0, .42, .62, .22];
@@ -157,9 +171,9 @@
     }
   }
 
-  const LEAF = {1: [[136, 178, 66], [116, 166, 64], [160, 184, 66]], 2: [[84, 142, 70], [98, 154, 68], [70, 126, 70]], 3: [[142, 164, 72]], 4: [[96, 136, 108], [84, 122, 102]]};
-  const AUTUMN = [[214, 146, 58], [198, 104, 56], [226, 184, 78]], ROCK = {1: [152, 152, 156], 2: [134, 142, 136], 3: [186, 148, 112], 4: [148, 156, 172]};
-  const GRASS = {1: [116, 172, 58], 2: [74, 142, 58], 3: [170, 152, 74], 4: [112, 150, 116]}, SANDY = [228, 200, 142], PURPLE = [164, 104, 204], RED = [226, 62, 104];
+  const LEAF = {1: [[122, 152, 74], [106, 144, 72], [142, 156, 78]], 2: [[82, 126, 72], [96, 136, 72], [72, 114, 74]], 3: [[128, 148, 80]], 4: [[92, 124, 104], [82, 112, 98]]};
+  const AUTUMN = [[202, 142, 70], [184, 102, 64], [208, 172, 86]], ROCK = {1: [152, 152, 156], 2: [134, 142, 136], 3: [186, 148, 112], 4: [148, 156, 172]};
+  const GRASS = {1: [118, 152, 66], 2: [80, 126, 62], 3: [164, 146, 84], 4: [112, 140, 114]}, SANDY = [228, 200, 142], PURPLE = [164, 104, 204], RED = [226, 62, 104];
   /* A palette colour made lighter or darker, in steps of 5 %, ready for the shaders. */
   const tones = new Map();
   function tone(c, k) {
@@ -171,7 +185,7 @@
   const TUFTS = (B, r) => r < 1 / 3 ? B.tuft0 : r < 2 / 3 ? B.tuft1 : B.tuft2;
   const pick = (list, r) => list[Math.min(list.length - 1, Math.floor(r * list.length))];
 
-  const SOLID = ['conifer0', 'conifer1', 'conifer2', 'broadleaf0', 'broadleaf1', 'broadleaf2', 'palm0', 'rock0', 'rock1', 'rock2', 'dune0', 'dune1', 'bush0', 'thorns0'];
+  const HARD = ['rock0', 'rock1', 'rock2', 'dune0', 'dune1', 'thorns0'], LEAFY = ['conifer0', 'conifer1', 'conifer2', 'broadleaf0', 'broadleaf1', 'broadleaf2', 'palm0', 'bush0'], SOLID = [...HARD, ...LEAFY];
   const PLANTS = ['tuft0', 'tuft1', 'tuft2', 'tuft3', 'berries0'];
   /* What is rebuilt together: trees and rocks rarely change, plants (and bushes, which cells hide) every tick. */
   const STILL = SOLID.filter(name => name !== 'bush0'), LIVELY = ['bush0', ...PLANTS];
@@ -285,5 +299,5 @@
       }
     }
   }
-  Object.assign(V.GL, {CHUNK, PROP_FLOATS, SOLID, PLANTS, LONG_AGO, Terrain, Props, hash});
+  Object.assign(V.GL, {CHUNK, PROP_FLOATS, HARD, LEAFY, PLANTS, LONG_AGO, Terrain, Props, hash});
 })(typeof window === 'undefined' ? globalThis : window);
