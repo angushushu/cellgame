@@ -9,6 +9,7 @@ WEB_ASSETS = {path: (name, "text/javascript; charset=utf-8") for path, name in R
 WEB_ASSETS["/theme.js"] = ("theme.js", "text/javascript; charset=utf-8")
 WEB_ASSETS["/leaderboard.js"] = ("leaderboard.js", "text/javascript; charset=utf-8")
 WEB_ASSETS["/map-overlay.js"] = ("map_overlay.js", "text/javascript; charset=utf-8")
+WEB_ASSETS["/first-steps.js"] = ("first_steps.js", "text/javascript; charset=utf-8")
 WEB_ASSETS["/command.js"] = ("command.js", "text/javascript; charset=utf-8")
 WEB_ASSETS["/flow-model.js"] = ("flow_model.js", "text/javascript; charset=utf-8")
 WEB_ASSETS["/flow-editor.js"] = ("flow_editor.js", "text/javascript; charset=utf-8")

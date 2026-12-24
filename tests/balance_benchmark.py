@@ -72,17 +72,19 @@ def world_config(changes: str = "", seed: int = 0) -> dict:
                       "radius": settings["spawn_radius"]}}
 
 
-def play(species: tuple[str, ...], seed: int, ticks: int = 300, changes: str = "") -> dict:
-    """One game; species join in order, so the first one has the first starting place."""
+def play(species: tuple[str, ...], seed: int, ticks: int = 300, changes: str = "", gap: int = 0) -> dict:
+    """One game; species join in order, ``gap`` ticks apart, so the first one has the first starting place."""
     world, rules = create_world(world_config(changes, seed))
     manifest, legacy = world.manifest, is_legacy(world.manifest)
     deciders, memories = {}, {}
     for pid, name in enumerate(species, start=1):
         deciders[pid] = load_rule(species_source(name))
-        world.spawn_player(pid, pid)
     cells, pending = [], {}
     kills, starved, acted, cell_ticks, first_kill, slowest = {}, 0, 0, 0, None, 0.0
     for tick in range(ticks):
+        for pid in deciders:
+            if tick == (pid - 1) * gap:
+                world.spawn_player(pid, pid)
         counts = resolve_tick(world, pending, rules)
         starved += world._last_ecology
         for pid, n in world.last_kills.items():

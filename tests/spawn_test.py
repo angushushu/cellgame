@@ -60,6 +60,36 @@ def test_world_uses_its_spawn_rules_so_species_meet():
     assert 12 <= nearest_cell(world.arrays.owner, cx, cy, 2) <= 45
 
 
+def test_near_gives_everyone_similar_ground():
+    """The place should matter less than the design: no deserts, no banquets, wherever the first species lands."""
+    size, food = 128, np.zeros((128, 128))
+    rng = np.random.default_rng(5)
+    food[:, :64] = rng.random((128, 64)) < 0.02      # a barren half
+    food[:, 64:] = rng.random((128, 64)) < 0.10      # a fertile half
+    food[40:60, 100:120] = 1                         # and a feast
+    def around(x, y):
+        return float(np.mean(food[max(0, y - 6):y + 7, max(0, x - 6):x + 7] > 0))
+    alone = np.zeros((size, size), dtype=np.int32)
+    for seed in range(12):
+        x, y = choose_center(alone, 1, SpawnRules("near"), np.random.default_rng(seed), food)
+        assert 0.05 < around(x, y) < 0.2, (seed, x, y, around(x, y))
+        grid = alone.copy()
+        grid[y - 3:y + 4, x - 3:x + 4] = 1
+        x2, y2 = choose_center(grid, 2, SpawnRules("near", distance=20), np.random.default_rng(seed + 100), food)
+        assert abs(nearest_cell(grid, x2, y2, 2) - 20) <= 12, "the distance still comes first"
+
+
+def test_first_place_depends_on_the_world_seed():
+    def place(seed):
+        world = WorldState(64, 64, seed=seed)
+        world.spawn_rules = SpawnRules("near")
+        world.spawn_player(1, 1)
+        ys, xs = np.where(world.arrays.owner == 1)
+        return round(float(xs.mean())), round(float(ys.mean()))
+    places = [place(seed) for seed in range(6)]
+    assert len(set(places)) >= 5 and place(0) == places[0], places
+
+
 def test_speed_settings():
     class Args:
         pass
