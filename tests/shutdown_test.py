@@ -65,7 +65,7 @@ def test_real_server():
     server = subprocess.Popen(
         [sys.executable, "-m", "server.main", "--host", "127.0.0.1", "--port", str(WS_PORT),
          "--http-port", str(HTTP_PORT), "--tick-ms", "300", "--world-size", "64"],
-        cwd=ROOT, env={**os.environ, "PYTHONUNBUFFERED": "1"}, stdout=subprocess.PIPE, text=True)
+        cwd=ROOT, env={**os.environ, "PYTHONUNBUFFERED": "1"}, stdout=subprocess.PIPE, text=True, encoding="utf-8")
     try:
         assert any("listening" in line for line in server.stdout), "the server did not start"
         time.sleep(1)

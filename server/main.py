@@ -27,6 +27,7 @@ from cellgame.server.leaderboard import objective_title
 from cellgame.server.sim_process import sim_loop
 from cellgame.server.world_rules import WorldRuleEngine
 from cellgame.shared.manifest import ManifestError, PERCEPTION_MODELS, METRICS, build_manifest
+from cellgame.shared.output import print_any_text
 from cellgame.shared.properties import PropertiesError, load_properties
 from cellgame.shared.world_parameters import DEFAULTS, BOUNDS
 
@@ -244,6 +245,7 @@ def describe(settings, manifest, world_parameters):
 
 
 def main():
+    print_any_text()
     ap = build_parser()
     args = ap.parse_args()
     settings = load_settings(ap, args)
