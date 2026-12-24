@@ -10,8 +10,11 @@ sys.path.insert(0, str(ROOT))
 from client.net import ClientState, GameClient
 from server.net import GameServer
 from server.world import WorldState
+from shared.output import print_any_text
 from shared.profiles import validate_profile
 from shared.protocol import decode_msg, encode_msg
+
+print_any_text()      # the server logs a Chinese name
 
 
 def finish(coro):
