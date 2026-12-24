@@ -121,6 +121,15 @@ assert(camera.sees(20, 1, 15, 1) && !camera.sees(400, 1, 400, 1));
 const far = new G.Camera([W / 2, .4, H / 2], G.fitDistance(W, H, Math.PI / 4, .77, 800, 600), Math.PI / 4, .77, 800, 600);
 for (const [x, y] of [[0, 0], [W, 0], [0, H], [W, H]]) { const [px, py] = far.project(x, .4, y); assert(px >= 0 && px <= 800 && py >= 0 && py <= 600, 'the whole land fits'); }
 
+// -- grass: none from afar, never more than the quality allows, always around the view --
+assert.strictEqual(G.meadow(far, W, H, 200), null);
+const low = new G.Camera([20, 1, 15], 22, .8, .7, 800, 600), field = G.meadow(low, W, H, 200);
+assert(field.grown > 0 && field.side <= 200 && field.first.every(Number.isInteger));
+field.first.forEach((first, k) => { const from = first * G.TUFT, to = (first + field.side) * G.TUFT, middle = [20, 15][k]; assert(from < middle && middle < to); });
+assert.strictEqual(G.meadow(low, W, H, 12).side, 12);
+assert.strictEqual(G.meadow(low, W, H, 0), null, 'the cheapest qualities have no blades');
+assert(G.QUALITY.every((q, k) => !k || (q.grass <= G.QUALITY[k - 1].grass && q.pixels <= G.QUALITY[k - 1].pixels)));
+
 // -- in the page -------------------------------------------------------------------
 function open(options = {}) {
   const view = new V.WorldView(canvas(), null, {effectsEnabled: true, ...options});

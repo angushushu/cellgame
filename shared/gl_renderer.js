@@ -10,22 +10,31 @@
   if (!V || !V.GL || !V.GL.Scene) return;
   const {CHUNK, PROP_FLOATS, SOLID, PLANTS, STRIDE, FLOATS, SHADERS, hash} = V.GL;
   /* From the finest to the cheapest; the view steps down when frames take too long.
-     pixels limits the image, which is then stretched over the canvas. */
+     pixels limits the image, which is then stretched over the canvas; grass is
+     the number of tufts along one side of the field around the camera. */
   const QUALITY = [
-    {pixels: 3.7e6, samples: 4, shadow: 2048, bloom: 5, air: 420}, {pixels: 2.2e6, samples: 4, shadow: 2048, bloom: 5, air: 420},
-    {pixels: 1.3e6, samples: 4, shadow: 1024, bloom: 4, air: 260}, {pixels: 1.1e6, samples: 0, shadow: 1024, bloom: 0, air: 0},
-    {pixels: .55e6, samples: 0, shadow: 512, bloom: 0, air: 0},
+    {pixels: 3.7e6, samples: 4, shadow: 2048, bloom: 5, air: 420, grass: 210}, {pixels: 2.2e6, samples: 4, shadow: 2048, bloom: 5, air: 420, grass: 150},
+    {pixels: 1.3e6, samples: 4, shadow: 1024, bloom: 4, air: 260, grass: 100}, {pixels: 1.1e6, samples: 0, shadow: 1024, bloom: 0, air: 0, grass: 0},
+    {pixels: .55e6, samples: 0, shadow: 512, bloom: 0, air: 0, grass: 0},
   ];
+  const TUFT = .3, BLADES = 5;      // tiles between tufts of grass, blades in each
   const UNITS = {uHeight: 0, uShadow: 1, uNoise: 2, uBiome: 3, uLayers: 4, uShade: 5, uImage: 6, uBloom: 7};
   /* Light per page theme; the sun stands behind the left shoulder of the land. */
   const LOOKS = {
-    dark: {sun: [-.66, .86, .02], sunColor: [3.05, 2.5, 1.8], sky: [.40, .53, .80], bounce: [.27, .21, .15], unknown: [.030, .034, .044], exposure: .72, bloom: .05, back: [0, 0, 0], haze: [.070, .080, .105]},
-    light: {sun: [-.66, .95, .02], sunColor: [3.0, 2.6, 2.05], sky: [.52, .62, .82], bounce: [.34, .29, .23], unknown: [.62, .65, .70], exposure: .76, bloom: .035, back: [1, 1, 1], haze: [.90, .925, .955]},
+    dark: {sun: [-.66, .86, .02], sunColor: [3.05, 2.5, 1.8], sky: [.40, .53, .80], bounce: [.27, .21, .15], unknown: [.030, .034, .044], exposure: .72, bloom: .05, back: [0, 0, 0], haze: [.070, .080, .105], air: [.105, .135, .20, .34], cloudLow: [.012, .020, .040], cloudHigh: [.155, .185, .265]},
+    light: {sun: [-.66, .95, .02], sunColor: [3.0, 2.6, 2.05], sky: [.52, .62, .82], bounce: [.34, .29, .23], unknown: [.62, .65, .70], exposure: .76, bloom: .035, back: [1, 1, 1], haze: [.90, .925, .955], air: [.62, .74, .92, .30], cloudLow: [.17, .38, .80], cloudHigh: [1.9, 1.9, 1.95]},
   };
   const length3 = a => Math.hypot(a[0], a[1], a[2]);
   const unit = a => { const l = length3(a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
   const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+
+  /* Where grass grows for a camera: height 0..1, tufts per side, the first tuft
+     and the middle in tiles; null while the camera is too far away to see it. */
+  function meadow(camera, width, height, most) {
+    const grown = Math.max(0, Math.min(1, (camera.tile - 17) / 13)), [x, y, radius] = camera.footprint(width, height), side = Math.min(most, Math.ceil(2 * radius / TUFT));
+    return grown && side ? {grown, side, x, y, first: [x, y].map(v => Math.floor(v / TUFT - side / 2))} : null;
+  }
 
   class Renderer {
     /* Throws when the browser cannot draw this; the caller then keeps the canvas view. */
@@ -74,7 +83,7 @@
         const value = extra && key in extra ? extra[key] : this.frame[key];
         if (value === undefined) continue;
         if (type === gl.FLOAT) gl.uniform1f(at, value); else if (type === gl.FLOAT_VEC2) gl.uniform2fv(at, value);
-        else if (type === gl.FLOAT_VEC3) gl.uniform3fv(at, value); else if (type === gl.FLOAT_MAT4) gl.uniformMatrix4fv(at, false, value);
+        else if (type === gl.FLOAT_VEC3) gl.uniform3fv(at, value); else if (type === gl.FLOAT_VEC4) gl.uniform4fv(at, value); else if (type === gl.FLOAT_MAT4) gl.uniformMatrix4fv(at, false, value);
       }
     }
 
@@ -291,7 +300,7 @@
       this.upload();
       const {runs, tiles} = this.visibleRuns(camera), close = tile > 15, detailed = tile > 7.5, matrix = this.sunMatrix(camera, sun);
       this.frame = {uView: matrix, uWorld: [s.width, s.height], uTime: time, uMotion: motion ? 1 : 0, uClock: motion ? time : 20, uWind: [.55, .35], uEye: camera.eye, uSun: sun, uSunColor: look.sunColor, uSkyColor: look.sky, uBounce: look.bounce,
-        uShadowMatrix: matrix, uShadowTexel: 1 / this.shadow.size, uUnknown: look.unknown, uGrid: Math.max(0, Math.min(.07, (tile - 14) * .004)), uGlow: 1, uNear: Math.max(0, Math.min(1, (tile - 12) / 14)), uDeep: land.cliff.deep, uGrow: detailed ? 0 : .09, uRider: 0};
+        uShadowMatrix: matrix, uShadowTexel: 1 / this.shadow.size, uUnknown: look.unknown, uGrid: Math.max(0, Math.min(.07, (tile - 14) * .004)), uGlow: 1, uNear: Math.max(0, Math.min(1, (tile - 12) / 14)), uDeep: land.cliff.deep, uAir: look.air, uReach: camera.distance, uRelief: 1 + 1.9 * Math.max(0, Math.min(1, (14 - tile) / 7)), uGrow: detailed ? 0 : .09, uRider: 0};
       for (const name of ['uHeight', 'uBiome', 'uLayers', 'uShade', 'uNoise']) this.bind(name, this.textures[name].id);
       gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true); gl.enable(gl.CULL_FACE);
       // The sun's view.
@@ -305,15 +314,33 @@
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.scene); gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       this.use('ground'); const patch = detailed ? land.fine : land.coarse; gl.bindVertexArray(patch.vao); gl.bindBuffer(gl.ARRAY_BUFFER, patch.patches); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(tiles), gl.STREAM_DRAW);
       gl.drawArraysInstanced(gl.TRIANGLES, 0, patch.count, tiles.length / 4); this.stats.draws++; this.stats.triangles += patch.count / 3 * tiles.length / 4;
-      this.use('cliff'); gl.bindVertexArray(land.cliff.vao); gl.drawArrays(gl.TRIANGLES, 0, land.cliff.count);
+      this.surroundings(camera, look);
       if (detailed) this.contacts();
       this.use('prop'); this.props(SOLID, runs, !detailed);
       if (tile > 5) { gl.disable(gl.CULL_FACE); this.props(PLANTS, runs, !close); gl.enable(gl.CULL_FACE); }
+      this.grass(camera, q.grass);
       this.ghosts(close); this.living('cell', close, detailed); this.wildlife('animal'); this.effects(time, motion, camera, q, close);
       this.finish(t, look, theme, w, h);
     }
     blend(source, target) { const gl = this.gl; gl.enable(gl.BLEND); gl.blendFuncSeparate(source, target, gl.ZERO, gl.ONE); gl.depthMask(false); }
     solid() { const gl = this.gl; gl.disable(gl.BLEND); gl.depthMask(true); }
+    /* Clouds behind the land, then its torn edge, which fades into them. */
+    surroundings(camera, look) {
+      const gl = this.gl, cliff = this.land.cliff, wide = 1 / camera.zoomX, high = 1 / camera.zoomY;
+      gl.depthFunc(gl.LEQUAL); gl.depthMask(false); gl.bindVertexArray(this.empty);
+      this.use('cloud', {uForward: camera.forward, uRight: camera.right.map(v => v * wide), uUp: camera.up.map(v => v * high), uCloudLow: look.cloudLow, uCloudHigh: look.cloudHigh}); gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.depthFunc(gl.LESS); gl.depthMask(true); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      this.use('cliff'); gl.bindVertexArray(cliff.vao); gl.drawArrays(gl.TRIANGLES, 0, cliff.count); gl.disable(gl.BLEND);
+    }
+    /* A field of blades over the grass in view; it grows in as the camera comes close. */
+    grass(camera, most) {
+      const field = meadow(camera, this.scene.width, this.scene.height, most);
+      if (!field) return;
+      const gl = this.gl, {side} = field;
+      this.use('blade', {uField: [...field.first, side, TUFT], uLook: [field.grown, field.x, field.y, 1 / (camera.tile * camera.distance)]});
+      gl.disable(gl.CULL_FACE); gl.bindVertexArray(this.empty); gl.drawArraysInstanced(gl.TRIANGLES, 0, 3 * BLADES, side * side); gl.enable(gl.CULL_FACE);
+      this.stats.draws++; this.stats.triangles += BLADES * side * side;
+    }
     contacts() {
       const gl = this.gl, s = this.scene; this.blend(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       this.use('contact', {uSpread: .74}); this.draw(this.pair('cellContact', 'disc0', this.instances('cells', s.cells, s.cells.count)), s.cells.count);
@@ -347,5 +374,5 @@
       screen(null, w, h);
     }
   }
-  Object.assign(V.GL, {Renderer, QUALITY, LOOKS});
+  Object.assign(V.GL, {Renderer, QUALITY, LOOKS, TUFT, meadow});
 })(typeof window === 'undefined' ? globalThis : window);
