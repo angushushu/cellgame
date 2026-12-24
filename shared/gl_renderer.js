@@ -14,13 +14,14 @@
      the number of tufts along one side of the field around the camera, fur the
      number of shells over an animal that is close. */
   const QUALITY = [
-    {pixels: 3.7e6, samples: 4, shadow: 2048, bloom: 5, air: 420, grass: 210, nooks: true, fur: 7}, {pixels: 2.2e6, samples: 4, shadow: 2048, bloom: 5, air: 420, grass: 150, nooks: true, fur: 5},
-    {pixels: 1.3e6, samples: 4, shadow: 1024, bloom: 4, air: 260, grass: 100, nooks: true}, {pixels: 1.1e6, samples: 0, shadow: 1024, bloom: 0, air: 0, grass: 0},
+    {pixels: 3.7e6, samples: 4, shadow: 2048, bloom: 5, air: 420, grass: 250, nooks: true, fur: 7}, {pixels: 2.2e6, samples: 4, shadow: 2048, bloom: 5, air: 420, grass: 180, nooks: true, fur: 5},
+    {pixels: 1.3e6, samples: 4, shadow: 1024, bloom: 4, air: 260, grass: 110, nooks: true}, {pixels: 1.1e6, samples: 0, shadow: 1024, bloom: 0, air: 0, grass: 0},
     {pixels: .55e6, samples: 0, shadow: 512, bloom: 0, air: 0, grass: 0},
   ];
   // Finer trees and rocks, finer animals and fur: only while no more tiles than this are on screen, however sharp it is.
   const NATURE_VIEW = 3200, ANIMAL_VIEW = 1500, FUR_VIEW = 900;
-  const TUFT = .3, BLADES = 5;      // tiles between tufts of grass, blades in each
+  const TUFT = .3, SHORT = .2, BLADES = 5;      // tiles between tufts of grass, and of the short grass below; blades in each
+  const FULL_GRASS = .8;      // the grass gets shorter from here to the edge of its field, which has to lie outside the picture
   const UNITS = {uHeight: 0, uShadow: 1, uNoise: 2, uBiome: 3, uLayers: 4, uShade: 5, uImage: 6, uBloom: 7, uTrail: 8, uDepth: 9, uNook: 10};
   /* Light per page theme; the sun stands behind the left shoulder of the land. */
   const LOOKS = {
@@ -33,10 +34,11 @@
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
   /* Where grass grows for a camera: height 0..1, tufts per side, the first tuft
-     and the middle in tiles; null while the camera is too far away to see it. */
-  function meadow(camera, width, height, most) {
-    const grown = Math.max(0, Math.min(1, (camera.tile - 17) / 13)), [x, y, radius] = camera.footprint(width, height), side = Math.min(most, Math.ceil(2 * radius / TUFT));
-    return grown && side ? {grown, side, x, y, first: [x, y].map(v => Math.floor(v / TUFT - side / 2))} : null;
+     and the middle in tiles; null while the camera is too far away to see it.
+     The short grass that fills the gaps comes in later, when tiles are larger. */
+  function meadow(camera, width, height, most, gap = TUFT) {
+    const grown = Math.max(0, Math.min(1, (camera.tile - 5.1 / gap) / 13)), [x, y, radius] = camera.footprint(width, height), side = Math.min(most, Math.ceil(2 * radius / FULL_GRASS / gap));
+    return grown && side ? {grown, side, x, y, first: [x, y].map(v => Math.floor(v / gap - side / 2))} : null;
   }
 
   class Renderer {
@@ -390,12 +392,14 @@
     }
     /* A field of blades over the grass in view; it grows in as the camera comes close. */
     grass(camera, most) {
-      const field = meadow(camera, this.scene.width, this.scene.height, most);
-      if (!field) return;
-      const gl = this.gl, {side} = field;
-      this.use('blade', {uField: [...field.first, side, TUFT], uLook: [field.grown, field.x, field.y, 1 / (camera.tile * camera.distance)]});
-      gl.disable(gl.CULL_FACE); gl.bindVertexArray(this.empty); gl.drawArraysInstanced(gl.TRIANGLES, 0, 3 * BLADES, side * side); gl.enable(gl.CULL_FACE);
-      this.stats.draws++; this.stats.triangles += BLADES * side * side;
+      const gl = this.gl; gl.disable(gl.CULL_FACE); gl.bindVertexArray(this.empty);
+      for (const gap of [TUFT, SHORT]) {
+        const field = meadow(camera, this.scene.width, this.scene.height, most, gap);
+        if (!field) break;
+        const {side} = field; this.use('blade', {uField: [...field.first, side, gap], uLook: [field.grown * (gap === SHORT ? .75 : 1), field.x, field.y, 1 / (camera.tile * camera.distance)]});
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3 * BLADES, side * side); this.stats.draws++; this.stats.triangles += BLADES * side * side;
+      }
+      gl.enable(gl.CULL_FACE);
     }
     tracks() {
       const gl = this.gl, s = this.scene; this.blend(gl.DST_COLOR, gl.ZERO); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -6);
@@ -403,8 +407,8 @@
     }
     contacts() {
       const gl = this.gl, s = this.scene; this.blend(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-      this.use('contact', {uSpread: .74}); this.draw(this.pair('cellContact', 'disc0', this.instances('cells', s.cells, s.cells.count)), s.cells.count);
-      this.use('contact', {uSpread: .5});
+      this.use('contact', {uSpread: .74, uThrough: 1}); this.draw(this.pair('cellContact', 'disc0', this.instances('cells', s.cells, s.cells.count)), s.cells.count);
+      this.use('contact', {uSpread: .5, uThrough: 0});
       for (const kind of [1, 2, 3]) { const name = 'animal' + kind, list = this.inView(name, s.animals[kind], this.camera, 3.5); if (list.count) this.draw(this.pair(name + 'Contact', 'disc0', this.instances(name, list, list.count)), list.count); }
       this.solid();
     }
@@ -435,5 +439,5 @@
       screen(null, w, h);
     }
   }
-  Object.assign(V.GL, {Renderer, QUALITY, LOOKS, TUFT, meadow});
+  Object.assign(V.GL, {Renderer, QUALITY, LOOKS, TUFT, SHORT, meadow});
 })(typeof window === 'undefined' ? globalThis : window);

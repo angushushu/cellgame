@@ -6,7 +6,8 @@
  * STRIDE numbers per vertex:
  *   position xyz, normal xyz, colour rgb (linear light), tint, occlusion, part
  * tint: how much of the instance colour is used instead of the vertex colour.
- * occlusion: 1 = open, 0 = fully shaded. part: the bones of an animal it hangs on (gl_sculpt.js).
+ * occlusion: 1 = open, 0 = fully shaded. part: the bones of an animal it hangs on
+ * (gl_sculpt.js), how much a leaf trembles, -1 for sand.
  * x is world x, y is up, z is world y; one unit is one tile, and the origin is
  * the middle of the tile on the ground. Pure data: runs without a browser.
  */
@@ -194,7 +195,7 @@
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
       const a = at(i, j), b = at(i, j + 1), c = at(i + 1, j + 1), d = at(i + 1, j);
       if (Math.max(a[1], b[1], c[1], d[1]) <= -.2) continue;
-      m.quad(a, b, c, d, [1, 1, 1], {tint: 1, ao: p => .7 + .3 * Math.min(1, Math.max(0, p[1] / .3))}, [a, b, c, d].map(normal));
+      m.quad(a, b, c, d, [1, 1, 1], {tint: 1, part: -1, ao: p => .7 + .3 * Math.min(1, Math.max(0, p[1] / .3))}, [a, b, c, d].map(normal));
     }
     return m.build();
   }
@@ -261,13 +262,14 @@
       m.tube([[sx * .23, -.05, sz * .23, .085], [sx * .27, .07, sz * .27, .06], [sx * .36, .22, sz * .36, 0]], 6, [1, 1, 1], {tint: .35});
     return m.build();
   }
-  /* A pair of eyes at the front (+x) of the cell that leads its body. */
+  /* A face at the front (+x) of the cell that leads its body: a pair of eyes, and a mouth as part 1. */
   function eyes() {
     const m = new Mesh(), ink = linear([22, 22, 30]);
     for (const s of [1, -1]) {
       m.blob([0, 0, s * .15], [.05, .088, .062], ink, {detail: 2, smooth: true});
       m.blob([.04, .035, s * .15 - .018], [.018, .024, .02], [3, 3, 3], {detail: 1, smooth: true});
     }
+    m.blob([.072, -.115, 0], [.03, .03, .046], ink, {detail: 1, smooth: true, part: 1});
     return m.build();
   }
 
@@ -307,7 +309,7 @@
       conifer: [conifer(3), conifer(8), conifer(21)], broadleaf: [broadleaf(5), broadleaf(9), broadleaf(14, BIRCH)], palm: [palm()],
       rock: [rock(2), rock(6), rock(15)], dune: [dune(1), dune(4)], bush: [bush()], berries: [berries()], thorns: [thorns()],
       tuft: [tuft(1, 7), tuft(2, 8), tuft(3, 6), tuft(4, 6, linear([250, 246, 240]))],
-      cell: [cell(6), cell(3)], horns: [horns()], eyes: [eyes()], droplet: [droplet()], disc: [disc()], strip: [strip()], islet: [islet(3), islet(8, true)],
+      cell: [cell(8), cell(3)], horns: [horns()], eyes: [eyes()], droplet: [droplet()], disc: [disc()], strip: [strip()], islet: [islet(3), islet(8, true)],
       animal: Object.fromEntries(Object.entries(animals).map(([kind, {mesh}]) => [kind, mesh])), animals, near: {},
       far: {broadleaf: [broadleaf(5, BARK, 0), broadleaf(9, BARK, 0), broadleaf(14, BIRCH, 0)], rock: [rock(2, 0), rock(6, 0), rock(15, 0)],
             dune: [dune(1, 5), dune(4, 5)], bush: [bush(0)], berries: [berries(0)]},
