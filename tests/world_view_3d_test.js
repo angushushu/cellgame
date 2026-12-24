@@ -1,0 +1,176 @@
+/* The 3D view without a graphics card: models, land, movement, camera and the
+ * way back to the canvas view. Run with node; ui_contract_test.py runs it too. */
+'use strict';
+const assert = require('assert');
+const path = require('path');
+
+const ctx = {drawn: 0, setTransform() {}, save() {}, restore() {}, clearRect() {}, fillRect() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fill() {}, arc() {},
+  closePath() {}, ellipse() {}, translate() {}, rotate() {}, scale() {}, rect() {}, clip() {}, quadraticCurveTo() {}, bezierCurveTo() {}, roundRect() {}, strokeRect() {}, fillText() {},
+  createImageData(w, h) { return {data: new Uint8ClampedArray(w * h * 4)}; }, putImageData() {}, drawImage() { this.drawn++; },
+  createRadialGradient() { return {addColorStop() {}}; }, createLinearGradient() { return {addColorStop() {}}; }};
+function canvas() {
+  return {width: 0, height: 0, handlers: {}, style: {}, getContext() { return ctx; }, setPointerCapture() {},
+    addEventListener(name, callback) { this.handlers[name] = callback; }, getBoundingClientRect() { return {left: 0, top: 0, width: 800, height: 600}; }};
+}
+const saved = {};
+global.document = {createElement() { return canvas(); }};
+global.localStorage = {getItem(key) { return saved[key] || null; }};
+const load = name => require(path.join(__dirname, '..', 'shared', name + '.js'));
+for (const name of ['world_view', 'world_view_models', 'world_view_25d', 'gl_meshes', 'gl_shaders', 'gl_terrain', 'gl_scene', 'gl_renderer']) load(name);
+const V = global.CellWorldView, G = V.GL;
+/* A renderer that only counts, in place of the one that needs WebGL. */
+class CountingRenderer {
+  constructor() { this.canvas = canvas(); this.quality = 0; this.software = CountingRenderer.software; this.frames = []; this.changes = 0; }
+  setScene(scene) { this.scene = scene; }
+  changed() { this.changes++; }
+  render(camera, w, h, options) { this.frames.push({camera, w, h, ...options}); }
+}
+G.Renderer = CountingRenderer;
+load('world_view_3d');
+
+// -- models: whole triangles, unit normals, a sane size ------------------------
+function checkMesh(name, mesh) {
+  assert(mesh.count > 0 && mesh.count % 3 === 0 && mesh.vertices.length === mesh.count * G.STRIDE, name);
+  for (let i = 0; i < mesh.vertices.length; i += G.STRIDE) {
+    const v = mesh.vertices.subarray(i, i + G.STRIDE);
+    assert(v.every(Number.isFinite), name + ' has a broken number');
+    assert(Math.abs(Math.hypot(v[3], v[4], v[5]) - 1) < 1e-3, name + ' normal length');
+    assert(Math.max(...v.subarray(0, 3).map(Math.abs)) < 3, name + ' is too big');
+  }
+}
+const library = G.library();
+for (const [name, entry] of Object.entries(library)) {
+  if (name === 'animals') for (const kind of [1, 2, 3]) checkMesh('animal ' + kind, entry[kind].mesh);
+  else if (name === 'far') for (const [far, meshes] of Object.entries(entry)) meshes.forEach((mesh, k) => { checkMesh('far ' + far, mesh); assert(mesh.count < library[far][k].count, 'far ' + far + ' is simpler'); });
+  else entry.forEach(mesh => checkMesh(name, mesh));
+}
+
+// -- worlds to look at ---------------------------------------------------------
+const W = 48, H = 40, at = (x, y) => y * W + x;
+function world(change = () => {}) {
+  const d = {width: W, height: H, owners: new Int32Array(W * H), types: new Int16Array(W * H), bonds: new Uint8Array(W * H), organisms: new Int32Array(W * H), food: new Uint8Array(W * H),
+    foodScale: 12, colors: {1: '#FF8800', 2: '#0088FF'}, myPlayer: 1, seen: null, biomes: new Uint8Array(W * H).fill(1), materials: new Uint8Array(W * H), blocks: new Uint8Array(W * H), fauna: new Uint8Array(W * H)};
+  for (let i = 0; i < W * H; i++) { d.food[i] = (i * 7) % 11 ? 0 : 40 + i % 100; d.biomes[i] = 1 + Math.floor(i % W / 12); d.blocks[i] = i % 23 === 5 ? 1 + i % 3 : 0; d.materials[i] = i % 31 === 7 ? 1 + i % 3 : 0; }
+  change(d);
+  return d;
+}
+const cell = (d, x, y, owner, body) => { const i = at(x, y); d.owners[i] = owner; d.organisms[i] = body; d.blocks[i] = 0; };
+
+// -- land: the edges meet, and rebuilding only what changed gives the same plants --
+const first = world(), terrain = new G.Terrain(W, H);
+assert.deepStrictEqual(terrain.update(first), {land: true, shade: true, layers: true});
+assert(terrain.heights.every(Number.isFinite));
+assert(Math.abs(terrain.heightAt(5, 7) - terrain.heights[7 * (W + 1) + 5]) < 1e-6);
+assert.deepStrictEqual(terrain.update(world()), {land: false, shade: false, layers: true}, 'equal tiles are no change');
+const props = new G.Props(W, H);
+props.update(first, 0, false);
+for (const change of [d => { d.food[at(3, 3)] = 90; }, d => { d.blocks[at(20, 20)] = 1; }, d => { cell(d, 30, 30, 1, 9); }, d => { d.materials[at(40, 2)] = 1; }]) {
+  const next = world(change), fresh = new G.Props(W, H);
+  props.update(next, 1, false); fresh.update(next, 1, false);
+  for (const [name, batch] of Object.entries(props.batches)) {
+    assert.strictEqual(batch.count, fresh.batches[name].count, name + ' count');
+    assert.deepStrictEqual(Array.from(batch.starts), Array.from(fresh.batches[name].starts), name + ' chunks');
+    assert.deepStrictEqual(batch.data.slice(0, batch.count * 16), fresh.batches[name].data.slice(0, batch.count * 16), name);
+  }
+}
+// A pushed block slides and keeps its look; a broken one is reported.
+const before = world(d => { d.blocks.fill(0); d.blocks[at(10, 10)] = 2; d.blocks[at(20, 10)] = 1; });
+const after = world(d => { d.blocks.fill(0); d.blocks[at(11, 10)] = 2; });
+const moved = new G.Props(W, H); moved.update(before, 0, true); moved.update(after, 1, true);
+assert.deepStrictEqual(moved.pushed, [[11, 10, 2]]);
+assert.deepStrictEqual(moved.broken, [[20, 10, 1]]);
+assert.strictEqual(moved.look[at(11, 10)], at(10, 10) + 1);
+
+// -- movement: worked out from two states --------------------------------------
+const {MOVE, BIRTH, DYING, STRIKE, REST} = G.KINDS, orange = () => '#FF8800';
+function play(a, b, events = []) {
+  const scene = new G.Scene(W, H);
+  scene.update(world(a), [], 0, true, orange); scene.update(world(b), events, 1, true, orange);
+  return scene;
+}
+let scene = play(d => cell(d, 5, 5, 1, 7), d => cell(d, 6, 5, 1, 7));
+let pose = scene.poses.get(at(6, 5));
+assert.deepStrictEqual([pose.kind, pose.fx, pose.fy, pose.tx], [MOVE, 5.5, 5.5, 6.5], 'a body that kept its number has moved');
+assert.strictEqual(pose.face, 0, 'it looks where it goes');
+assert.deepStrictEqual(scene.shown(pose, 1), [5.5, 5.5]);
+assert.deepStrictEqual(scene.shown(pose, 99), [6.5, 5.5]);
+scene = play(d => cell(d, 5, 5, 1, 7), d => { cell(d, 5, 5, 1, 7); cell(d, 5, 6, 1, 8); });
+assert.strictEqual(scene.poses.get(at(5, 6)).kind, BIRTH, 'a new cell comes out of its neighbour');
+assert.deepStrictEqual([scene.poses.get(at(5, 6)).fx, scene.poses.get(at(5, 6)).fy], [5.5, 5.5]);
+scene = play(d => cell(d, 5, 5, 1, 7), () => {});
+assert.strictEqual(scene.cells.count, 1, 'a cell that died fades out');
+assert.strictEqual(scene.cells.data[6], DYING);
+scene = play(d => { cell(d, 5, 5, 1, 7); cell(d, 6, 5, 2, 8); }, d => { cell(d, 5, 5, 1, 7); cell(d, 6, 5, 2, 8); }, [['attack', 5, 5, 6, 5, 1, 0]]);
+assert.strictEqual(scene.poses.get(at(5, 5)).kind, STRIKE);
+scene = play(d => { d.seen = new Uint8Array(W * H).fill(1); cell(d, 5, 5, 1, 7); cell(d, 9, 9, 2, 8); }, d => { d.seen = new Uint8Array(W * H).fill(1); d.seen[at(9, 9)] = 0; cell(d, 5, 5, 1, 7); cell(d, 9, 9, 2, 8); });
+assert.strictEqual(scene.cells.count, 1, 'nothing is drawn where nobody has looked');
+assert.strictEqual(scene.poses.get(at(5, 5)).kind, REST);
+scene = play(d => { d.fauna[at(8, 8)] = 1; }, d => { d.fauna[at(9, 8)] = 1; });
+assert.deepStrictEqual(Array.from(scene.animals[1].data.slice(0, 4)), [8.5, 8.5, 9.5, 8.5], 'an animal walks to its new tile');
+const still = new G.Scene(W, H);
+still.update(world(d => cell(d, 5, 5, 1, 7)), [], 0, false, orange); still.update(world(d => cell(d, 6, 5, 1, 7)), [], 1, false, orange);
+assert.strictEqual(still.poses.get(at(6, 5)).kind, REST, 'no movement when effects are off');
+
+// -- camera: there and back again ------------------------------------------------
+const camera = new G.Camera([20, 1, 15], 30, .8, .7, 800, 600);
+for (const [x, y] of [[20, 15], [14, 12], [25, 22]]) {
+  const [px, py] = camera.project(x, 1, y), back = camera.ground(px, py, 1);
+  assert(Math.hypot(back.x - x, back.y - y) < 1e-6);
+}
+assert(camera.sees(20, 1, 15, 1) && !camera.sees(400, 1, 400, 1));
+const far = new G.Camera([W / 2, .4, H / 2], G.fitDistance(W, H, Math.PI / 4, .77, 800, 600), Math.PI / 4, .77, 800, 600);
+for (const [x, y] of [[0, 0], [W, 0], [0, H], [W, H]]) { const [px, py] = far.project(x, .4, y); assert(px >= 0 && px <= 800 && py >= 0 && py <= 600, 'the whole land fits'); }
+
+// -- in the page -------------------------------------------------------------------
+function open(options = {}) {
+  const view = new V.WorldView(canvas(), null, {effectsEnabled: true, ...options});
+  view.time = 0; view.now = () => view.time; view.mode = '2.5d';
+  view.update(world(d => cell(d, 5, 5, 1, 7)));
+  return view;
+}
+assert(!open().is3d(), 'without WebGL 2 the canvas view stays');
+global.WebGL2RenderingContext = function () {};
+CountingRenderer.software = true;
+assert(!open().is3d(), 'a processor pretending to be a graphics card is not used');
+saved['cellgame.renderer'] = 'gl';
+assert(open().is3d(), 'unless the player asks for it');
+CountingRenderer.software = false; saved['cellgame.renderer'] = 'canvas';
+assert(!open().is3d(), 'or refuses it');
+delete saved['cellgame.renderer'];
+let view = open();
+assert(view.is3d() && view.gl3.renderer.frames.length > 0);
+const sight = view.screenToWorld(.5, .5);
+assert(Math.hypot(sight.x - W / 2, sight.y - H / 2) < 1.5, 'the middle of the screen is the middle of the land');
+// The wheel keeps the land under the pointer; the camera then glides there.
+view.effectsEnabled = false; view.render();
+const under = view.screenToWorld(.7, .4);
+view.wheel({clientX: 560, clientY: 240, deltaY: -240, deltaMode: 0});
+const now = view.screenToWorld(.7, .4);
+assert.strictEqual(view.zoom, 2);
+assert(Math.hypot(now.x - under.x, now.y - under.y) < .05);
+// Turning, and back to the usual side with reset.
+view.canvas.handlers.pointerdown({button: 0, shiftKey: true, clientX: 0, clientY: 0, pointerId: 1, preventDefault() {}});
+view.canvas.handlers.pointermove({clientX: 100, clientY: 0});
+view.canvas.handlers.pointerup({});
+assert(Math.abs(view.gl3.yaw - Math.PI / 4 - .5) < 1e-9 && !view.turning);
+view.reset();
+assert.strictEqual(view.gl3.yaw, Math.PI / 4);
+// Marks laid over the map follow a cell on its way.
+view = open();
+let marks = [];
+view.setOverlay((_, toCanvas) => { marks.push(toCanvas(6, 5)); });
+view.time = 1000; view.update(world(d => cell(d, 6, 5, 1, 7))); marks = [];
+view.render(); view.time = 5000; view.gl3.view = null; view.render();
+assert(Math.hypot(marks[0][0] - marks[1][0], marks[0][1] - marks[1][1]) > 3);
+// Late frames lower the quality step by step; a slide show ends in the canvas view.
+view = open();
+const timers = []; global.setTimeout = fn => timers.push(fn);
+view.gl3.scene.busy = () => true;
+for (let k = 0; k < 60; k++) { view.time += 50; view.render(); }
+assert.strictEqual(view.gl3.renderer.quality, 1);
+for (let k = 0; k < 400 && !timers.length; k++) { view.time += 120; view.render(); }
+assert.strictEqual(view.gl3.renderer.quality, G.QUALITY.length - 1);
+timers[0]();
+assert(!view.is3d(), 'too slow for 3D');
+view.render();
+console.log('WORLD VIEW 3D TEST PASSED');

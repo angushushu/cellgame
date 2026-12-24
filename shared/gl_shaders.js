@@ -1,0 +1,314 @@
+/* GLSL programs for the WebGL world. Load after gl_meshes.js.
+ *
+ * World space: x = tile x, y = up, z = tile y. All motion is a function of the
+ * clock (uTime) and of the start and end stored with each instance, so the page
+ * uploads an instance once per tick and the graphics card does the rest.
+ * Colours are linear light in a half-float target; COMPOSITE tone-maps them.
+ */
+(function (root) {
+  'use strict';
+  const V = root.CellWorldView;
+  if (!V || !V.GL) return;
+  const HEAD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D; precision highp sampler2DShadow;
+`;
+  const MESH_IN = `
+layout(location=0) in vec3 aPos; layout(location=1) in vec3 aNormal; layout(location=2) in vec3 aColor; layout(location=3) in vec3 aSurface;
+layout(location=4) in vec4 iA; layout(location=5) in vec4 iB; layout(location=6) in vec4 iC; layout(location=7) in vec4 iD;`;
+  /* The lie of the land: a height per tile corner, blended in between. */
+  const GROUND = `
+uniform sampler2D uHeight; uniform vec2 uWorld;
+float groundAt(vec2 p) {
+  vec2 q = clamp(p, vec2(0.), uWorld - .001), f = fract(q); ivec2 i = ivec2(q);
+  float a = texelFetch(uHeight, i, 0).r, b = texelFetch(uHeight, i + ivec2(1, 0), 0).r;
+  float c = texelFetch(uHeight, i + ivec2(0, 1), 0).r, d = texelFetch(uHeight, i + ivec2(1, 1), 0).r;
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}`;
+  const CLOCK = `
+uniform float uTime, uMotion;   // seconds; uMotion 0 shows every movement finished
+float progress(float start, float span) { return uMotion < .5 ? 1. : clamp((uTime - start) / max(span, .001), 0., 1.); }
+float glide(float t) { return t * t * (3. - 2. * t); }
+float springy(float t) { float k = t - 1.; return 1. + k * k * (2.2 * k + 1.2); }   // overshoots a little; pow() of a negative number is undefined
+mat2 turn(float a) { float s = sin(a), c = cos(a); return mat2(c, s, -s, c); }`;
+  /* Sun with soft shadows and drifting clouds, sky from above, bounce from below. */
+  const LIGHT = `
+uniform vec3 uEye, uSun, uSunColor, uSkyColor, uBounce; uniform mat4 uShadowMatrix; uniform sampler2DShadow uShadow;
+uniform float uShadowTexel, uClock; uniform sampler2D uNoise;
+float shadowAt(vec3 world, vec3 n) {
+  vec4 p = uShadowMatrix * vec4(world + n * .06, 1.); vec3 q = p.xyz * .5 + .5;
+  if (q.x <= 0. || q.y <= 0. || q.x >= 1. || q.y >= 1. || q.z >= 1.) return 1.;
+  float lit = 0.;
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) lit += texture(uShadow, vec3(q.xy + vec2(x, y) * uShadowTexel * 1.25, q.z - .0009));
+  return lit / 9.;
+}
+float clouds(vec2 p) { float n = texture(uNoise, p * .0105 + uClock * vec2(.0021, .0012)).r * .65 + texture(uNoise, p * .027 - uClock * vec2(.0009, -.0016)).g * .35; return mix(1., .62, smoothstep(.5, .68, n)); }
+vec3 lit(vec3 albedo, vec3 n, float ao, float sun, float wrap) {
+  float d = max(0., (dot(n, uSun) + wrap) / (1. + wrap)), up = n.y * .5 + .5;
+  return albedo * (uSunColor * d * sun + mix(uBounce, uSkyColor, up) * ao);
+}`;
+  /* Land seen before but out of sight now: greyed and dimmed. */
+  const MEMORY = `
+vec3 remembered(vec3 c, float fresh) { float g = dot(c, vec3(.3, .55, .15)); return mix(mix(vec3(g), c, .25) * .42, c, fresh); }`;
+
+  const GROUND_VS = HEAD + GROUND + `
+layout(location=0) in vec2 aPos; layout(location=4) in vec4 iA;   // iA = chunk x, chunk y, size
+uniform mat4 uView; out vec3 vWorld; out vec3 vNormal;
+void main() {
+  vec2 p = min(iA.xy + aPos * iA.z, uWorld); float h = groundAt(p), e = .6;
+  vNormal = normalize(vec3(groundAt(p - vec2(e, 0)) - groundAt(p + vec2(e, 0)), 2. * e, groundAt(p - vec2(0, e)) - groundAt(p + vec2(0, e))));
+  vWorld = vec3(p.x, h, p.y); gl_Position = uView * vec4(vWorld, 1.);
+}`;
+  const GROUND_FS = HEAD + LIGHT + MEMORY + `
+uniform vec2 uWorld; uniform sampler2D uBiome, uLayers, uShade; uniform float uGrid, uGlow, uNear; uniform vec3 uUnknown;
+in vec3 vWorld; in vec3 vNormal; layout(location=0) out vec4 color;
+void main() {
+  vec2 p = vWorld.xz; vec4 n1 = texture(uNoise, p * .037), n2 = texture(uNoise, p * .19), n3 = texture(uNoise, p * .83);
+  vec2 warped = p + (vec2(n1.r + n2.g, n1.b + n2.r) - 1.) * 1.25;
+  vec4 biome = smoothstep(vec4(.3), vec4(.7), texture(uBiome, warped / uWorld));          // forest, desert, tundra, lava
+  vec4 layer = texture(uLayers, (p + (n2.rg - .5) * .5) / uWorld);                           // plants, berries, thorns, seen
+  float seen = texture(uLayers, (p + (n1.rg - .5) * .8) / uWorld).a, blotch = n1.g * .6 + n2.r * .4, grain = n3.r - .5;
+  vec3 grass = mix(vec3(.125, .235, .045), vec3(.27, .355, .07), smoothstep(.28, .74, blotch));
+  vec3 forest = mix(vec3(.045, .115, .035), vec3(.10, .175, .045), smoothstep(.28, .72, blotch));
+  float ripple = sin((p.x * .8 + p.y * 1.5 + n1.r * 9. + n2.g * 1.6) * 3.1);
+  vec3 sand = mix(vec3(.52, .315, .135), vec3(.68, .455, .215), smoothstep(.25, .75, blotch)) * (1. + .075 * ripple);
+  vec3 snow = mix(vec3(.44, .54, .68), vec3(.72, .77, .83), smoothstep(.28, .62, blotch));
+  vec3 base = mix(mix(mix(grass, forest, biome.r), sand, biome.g), snow, biome.b);
+  float green = (1. - biome.b) * (1. - .6 * biome.g);
+  // A darker seam where one kind of land laps over another.
+  vec4 raw = texture(uBiome, warped / uWorld); vec3 seam = smoothstep(vec3(.36), vec3(.49), raw.rgb) * (1. - smoothstep(vec3(.49), vec3(.60), raw.rgb)); base *= 1. - .30 * max(seam.r, max(seam.g, seam.b));
+  // Blades, leaf litter, pebbles: streaks and dots too small to be worth a model.
+  float blade = texture(uNoise, vec2((p.x - p.y) * 1.5, (p.x + p.y) * .42)).a - .5; base *= 1. + blade * .5 * green * (.35 + .65 * uNear);
+  vec2 spot = p * 2.4, id = floor(spot); vec4 dice = fract(sin(dot(id, vec2(127.1, 311.7)) + vec4(0., 1.7, 3.1, 5.3)) * 43758.5453); float dots = (1. - smoothstep(.05, .09, length(fract(spot) - .25 - dice.rg * .5))) * step(.8, dice.b) * uNear;
+  vec3 dotted = mix(mix(mix(mix(vec3(.62, .60, .50), vec3(.70, .52, .10), step(.5, dice.a)), vec3(.20, .12, .045), biome.r), vec3(.36, .22, .11), biome.g), vec3(.62, .68, .78), biome.b); base = mix(base, dotted, dots * .75);
+  base = mix(base, mix(vec3(.065, .19, .03), vec3(.13, .27, .045), n2.b), layer.r * .72 * green);
+  base = mix(base, vec3(.20, .06, .09), layer.g * .25); base = mix(base, vec3(.12, .075, .17), smoothstep(.2, .8, layer.b) * .6);
+  base *= 1. + grain * (.34 - .16 * biome.b);
+  vec3 n = normalize(vNormal + vec3(grain, 0., n3.g - .5) * .16 + vec3(ripple * .05 * biome.g, 0., ripple * .09 * biome.g));
+  float shade = texture(uShade, p / uWorld).r, sun = shadowAt(vWorld, vNormal) * clouds(p);
+  vec3 c = lit(base, n, shade, sun * mix(1., shade, .35), .15);
+  vec3 toEye = normalize(uEye - vWorld);
+  float sparkle = pow(max(0., texture(uNoise, p * 2.3 + toEye.xz * .35).b - .72) * 3.6, 6.) * biome.b; c += sparkle * sun * uSunColor * .5;
+  vec2 cell = abs(fract(p) - .5); float line = smoothstep(.47, .5, max(cell.x, cell.y)); c *= 1. - line * uGrid;
+  // Lava: a dark crust with bright, slowly flowing cracks.
+  float molten = biome.a;
+  if (molten > .001) {
+    vec2 flow = p * .16 + vec2(uClock * .008, -uClock * .005); float a = texture(uNoise, flow).g, b = texture(uNoise, flow * 1.9 - uClock * .009).r;
+    float crack = 1. - smoothstep(.0, .11, abs(a - b)), heat = .55 + .45 * sin(uClock * .9 + a * 14.);
+    vec3 crust = lit(vec3(.055, .03, .028), n, shade, sun, 0.), fire = mix(vec3(1.7, .16, .02), vec3(4.2, 1.5, .25), crack * heat);
+    c = mix(c, vec3(.05, .025, .02), smoothstep(0., .5, molten)); c = mix(c, crust + fire * (.28 + 1.25 * crack) * uGlow, smoothstep(.35, .75, molten));
+  }
+  c = remembered(c, smoothstep(.55, .95, seen));
+  float mist = texture(uNoise, p * .021 + uClock * vec2(.004, .002)).r * .6 + texture(uNoise, p * .06 - uClock * vec2(.003, .001)).b * .4;
+  c = mix(uUnknown * (.75 + .6 * mist), c, smoothstep(.08, .42, seen));
+  color = vec4(c, 1.);
+}`;
+
+  /* The torn underside of the land. */
+  const CLIFF_VS = HEAD + GROUND + `
+layout(location=0) in vec4 aPos;   // x, z, depth, 0..1 along the depth
+layout(location=1) in vec3 aNormal; uniform mat4 uView; out vec3 vWorld; out vec3 vNormal; out float vDepth;
+void main() { float h = groundAt(aPos.xy); vWorld = vec3(aPos.x, h * (1. - aPos.w) - aPos.z, aPos.y); vNormal = aNormal; vDepth = aPos.z; gl_Position = uView * vec4(vWorld, 1.); }`;
+  const CLIFF_FS = HEAD + LIGHT + `
+uniform vec2 uWorld; uniform sampler2D uBiome, uLayers; uniform vec3 uUnknown; uniform float uDeep;
+in vec3 vWorld; in vec3 vNormal; in float vDepth; layout(location=0) out vec4 color;
+void main() {
+  vec2 p = clamp(vWorld.xz, vec2(.5), uWorld - .5); float along = vWorld.x - vWorld.z;
+  vec4 biome = texture(uBiome, p / uWorld), a = texture(uNoise, vec2(along * .045, vDepth * .11)), b = texture(uNoise, vec2(along * .21, vDepth * .3));
+  float seen = smoothstep(.08, .42, texture(uLayers, p / uWorld).a), edge = vDepth + (b.r - .5) * .5;
+  vec3 top = mix(mix(mix(vec3(.19, .29, .055), vec3(.07, .145, .04), biome.r), vec3(.60, .38, .17), biome.g), vec3(.66, .72, .80), biome.b);
+  float layer = sin(vDepth * 5.5 + a.r * 7.) * .5 + .5;
+  vec3 soil = mix(vec3(.21, .125, .07), vec3(.30, .19, .11), layer), stone = mix(vec3(.15, .145, .155), vec3(.27, .255, .25), layer * .7 + b.g * .3);
+  vec3 base = mix(mix(top, soil, smoothstep(.22, .34, edge)), stone, smoothstep(1.3, 2., edge + (a.g - .5) * 1.6)); base *= .82 + .36 * b.b;
+  vec3 n = normalize(vNormal + (b.rgb - .5) * .5);
+  vec3 c = lit(base, n, 1. - .5 * smoothstep(0., uDeep, vDepth), 1., .3) * mix(1., .35, smoothstep(.4, uDeep, vDepth));
+  color = vec4(mix(uUnknown * .8, c, seen), 1. - smoothstep(uDeep * .55, uDeep * .98, vDepth + (a.b - .5) * 1.5));
+}`;
+
+  /* Trees, rocks, plants. iA = x, z, yaw, width; iB = height, sway, fresh, snow;
+     iC = colour, glow; iD = slide from dx, dz, start, size at the start. */
+  const PROP_VS = HEAD + MESH_IN + GROUND + CLOCK + `
+uniform mat4 uView; uniform vec2 uWind; out vec3 vWorld; out vec3 vNormal; out vec3 vColor; out vec4 vExtra; out float vAo;
+void main() {
+  float t = progress(iD.z, .55), size = mix(iD.w, 1., springy(t)); vec2 at = iA.xy + iD.xy * (1. - glide(t));
+  vec3 p = vec3(aPos.x * iA.w, aPos.y * iB.x, aPos.z * iA.w) * size; mat2 r = turn(iA.z); p.xz = r * p.xz;
+  float bend = iB.y * p.y * p.y, gust = sin(uTime * 1.7 + at.x * .35 + at.y * .22) * .6 + sin(uTime * 3.1 + at.x * .9 - at.y * .6) * .25 + .55;
+  p.xz += uWind * bend * gust * uMotion;
+  vec2 q = at + p.xz; vWorld = vec3(q.x, groundAt(at) + p.y, q.y);
+  vNormal = normalize(vec3(r * (aNormal.xz / iA.w), aNormal.y / iB.x).xzy); vAo = aSurface.y;
+  vColor = aColor * mix(vec3(1.), iC.rgb, aSurface.x); vExtra = vec4(iB.z, iB.w, iC.a, iB.y); gl_Position = uView * vec4(vWorld, 1.);
+}`;
+  const PROP_FS = HEAD + LIGHT + MEMORY + `
+in vec3 vWorld; in vec3 vNormal; in vec3 vColor; in vec4 vExtra; in float vAo; layout(location=0) out vec4 color;
+void main() {
+  vec3 n = normalize(vNormal), base = vColor * (.88 + .24 * texture(uNoise, vWorld.xz * .5 + vWorld.y * .3).r);
+  float cap = smoothstep(.25, .6, n.y + (texture(uNoise, vWorld.xz * .9).g - .5) * .5) * vExtra.y; base = mix(base, vec3(.86, .90, .96), cap);
+  float sun = shadowAt(vWorld, n) * clouds(vWorld.xz); vec3 toEye = normalize(uEye - vWorld);
+  vec3 c = lit(base, n, vAo, sun * mix(1., vAo, .5), vExtra.w > 0. ? .45 : .1);
+  if (vExtra.w > 0.) c += base * uSunColor * pow(max(0., dot(-toEye, uSun)), 3.) * sun * .5;      // light through leaves
+  c += pow(1. - max(0., dot(n, toEye)), 4.) * uSkyColor * .1 * vAo + base * vExtra.z;
+  color = vec4(remembered(c, vExtra.x), 1.);
+}`;
+
+  /* Cells. iA = from x, from z, to x, to z; iB = start, span, kind, fullness;
+     iC = colour, look (1 armoured, 2 own, 4 leads its body); iD = links now + links before / 256, body phase, facing, fresh.
+     Kinds: 0 rest, 1 move, 2 birth, 3 strike, 4 dying, 5 eat, 6 struck. */
+  const CELL_MOTION = `
+struct Pose { vec3 at; float height; float size; float flash; float t; };
+Pose poseOf(vec4 a, vec4 b, vec4 d) {
+  Pose o; float t = progress(b.x, b.y), k = b.z; o.t = t; o.size = 1.; o.flash = 0.; vec2 at = a.zw; float hop = 0., squash = 0.;
+  float after = uMotion < .5 ? 9. : max(0., uTime - b.x - b.y), ring = exp(-after * 7.) * sin(after * 24.);
+  if (k == 1.) { at = mix(a.xy, a.zw, glide(t)); hop = sin(3.14159 * t) * .13; squash = -.10 * sin(6.2832 * t) - .07 * ring; }
+  else if (k == 2.) { at = mix(a.xy, a.zw, 1. - pow(1. - t, 3.)); o.size = mix(.3, 1., springy(t)); hop = sin(3.14159 * t) * .2; squash = -.12 * ring; }
+  else if (k == 3.) { float reach = sin(3.14159 * pow(t, .55)); at = a.zw + (a.xy - a.zw) * reach * .55; hop = reach * .16; squash = .14 * reach; }
+  else if (k == 4.) { o.size = 1. - t; squash = -.6 * t; o.flash = (1. - t) * .7; }
+  else if (k == 5.) squash = .16 * sin(9.4 * t) * (1. - t);
+  else if (k == 6.) { at += vec2(sin(t * 38.), cos(t * 31.)) * .07 * (1. - t); o.flash = 1. - t; squash = -.16 * sin(3.14159 * t); }
+  float breath = sin(uTime * 1.5 + d.y) * .035 * uMotion;
+  o.height = mix(.44, .72, b.w) * (1. + breath + squash); o.at = vec3(at.x, groundAt(at) - .05 + hop, at.y); return o;
+}`;
+  const CELL_VS = HEAD + MESH_IN + GROUND + CLOCK + CELL_MOTION + `
+uniform mat4 uView; uniform float uGrow; out vec3 vWorld; out vec3 vNormal; out vec3 vCenter; out vec4 vTint; out vec4 vExtra;
+float linked(float mask, int bit) { return float((int(mask) >> bit) & 1); }
+void main() {
+  Pose o = poseOf(iA, iB, iD); float now = floor(iD.x), before = fract(iD.x) * 256., join = glide(min(1., o.t * 1.4));
+  // Bond bits are the eight neighbours in reading order: 1 is north, 3 west, 4 east, 6 south.
+  vec4 link = vec4(mix(linked(before, 4), linked(now, 4), join), mix(linked(before, 3), linked(now, 3), join), mix(linked(before, 6), linked(now, 6), join), mix(linked(before, 1), linked(now, 1), join));
+  float lx = aPos.x > 0. ? link.x : link.y, lz = aPos.z > 0. ? link.z : link.w, r = .2, h = o.height * .5;
+  vec3 extent = vec3(mix(.40, .505, lx), h, mix(.40, .505, lz)) + uGrow, q = aPos * extent;
+  vec3 core = extent - vec3(r * (1. - lx), min(r, h * .85), r * (1. - lz)), c = clamp(q, -core, core), d = q - c;
+  float l = length(d); vec3 n = l > 1e-4 ? d / l : normalize(aPos * step(vec3(.999), abs(aPos)));
+  vec3 p = c + n * vec3(r, min(r, h * .85), r) * step(1e-4, l); p.y += h;
+  vec2 world = o.at.xz + p.xz; p.y += .022 * uMotion * (p.y / o.height) * sin(world.x * 2.6 + uTime * 2.1) * sin(world.y * 2.3 - uTime * 1.7);
+  p *= o.size; vWorld = o.at + p; vNormal = n; vCenter = o.at + vec3(0., o.height * .52 * o.size, 0.);
+  vTint = vec4(iC.rgb, iC.a); vExtra = vec4(o.flash, iD.w, o.size, iB.w); gl_Position = uView * vec4(vWorld, 1.);
+}`;
+  /* Gel: light wraps around and shines through, and a nucleus floats inside. */
+  const CELL_FS = HEAD + LIGHT + MEMORY + `
+in vec3 vWorld; in vec3 vNormal; in vec3 vCenter; in vec4 vTint; in vec4 vExtra; layout(location=0) out vec4 color;
+void main() {
+  vec3 n = normalize(vNormal), toEye = normalize(uEye - vWorld), tint = vTint.rgb; int look = int(vTint.a + .5); bool armoured = (look & 1) == 1;
+  float sun = shadowAt(vWorld, n) * clouds(vWorld.xz), up = clamp((vWorld.y - vCenter.y) * 2. + .5, 0., 1.);
+  vec3 deep = tint * tint * .95 + tint * .06, body = mix(mix(deep, tint, .35), tint * .86, up);
+  vec3 ray = refract(-toEye, n, .78), gap = vCenter - vWorld; float along = max(0., dot(gap, ray)), miss = length(gap - ray * along), size = .155 * vExtra.z;
+  float nucleus = (1. - smoothstep(size * .72, size, miss)) * smoothstep(0., .1, along), halo = 1. - smoothstep(size, size * 1.9, miss);
+  if (look >= 8) { nucleus = 0.; halo = 0.; }
+  body = mix(body, tint * 1.05 + .03, halo * .4); body = mix(body, deep * .42, nucleus * .85);
+  body = mix(body, tint * .9, (1. - smoothstep(0., size * .3, length(gap - ray * along + vec3(.045, -.05, .045)))) * nucleus * .35);
+  if (armoured) { float seam = smoothstep(.02, .05, abs(fract((n.x + n.z) * 1.5 + .5) - .5)); body = mix(tint * .55 + vec3(.10, .11, .13), tint * .2, 1. - seam); }
+  vec3 c = lit(body, n, .55 + .45 * up, sun, armoured ? .1 : .5);
+  float facing = max(0., dot(n, toEye)), rim = pow(1. - facing, 3.);
+  c += tint * uSunColor * pow(max(0., dot(-toEye, normalize(uSun + n * .35))), 2.) * .38 * sun * (armoured ? .1 : 1.);
+  c += (uSkyColor * .55 + tint * .35) * rim * .55;
+  vec3 half_ = normalize(uSun + toEye); c += uSunColor * (pow(max(0., dot(n, half_)), armoured ? 38. : 90.) * (armoured ? .35 : .85)) * sun;
+  c += uSkyColor * smoothstep(.965, .985, dot(reflect(-toEye, n), normalize(vec3(-.2, .97, .15)))) * .22;
+  c = mix(c, vec3(2.6, 2.2, 1.9), vExtra.x * .75); c = mix(c * vec3(.72, .74, .8), c, smoothstep(0., .22, vExtra.w));
+  color = vec4(remembered(c, vExtra.y), 1.);
+}`;
+  /* Where scenery hides a cell, its shape shows through as a flat tint. */
+  const GHOST_FS = HEAD + `
+in vec3 vWorld; in vec3 vNormal; in vec3 vCenter; in vec4 vTint; in vec4 vExtra; layout(location=0) out vec4 color;
+uniform vec3 uEye;
+void main() { float edge = 1. - max(0., dot(normalize(vNormal), normalize(uEye - vWorld))); color = vec4(vTint.rgb * 1.1 + .04, (.12 + .75 * smoothstep(.35, .8, edge)) * vExtra.y); }`;
+  /* Horns and eyes ride on a cell: same instance, same motion, other mesh. */
+  const RIDER_VS = HEAD + MESH_IN + GROUND + CLOCK + CELL_MOTION + `
+uniform mat4 uView; uniform float uRider; out vec3 vWorld; out vec3 vNormal; out vec3 vColor; out vec4 vExtra; out float vAo;
+void main() {
+  Pose o = poseOf(iA, iB, iD); int look = int(iC.a + .5); vec3 p = aPos, n = aNormal; bool shown = (look & int(uRider)) != 0;
+  if (uRider > 3.) {
+    float shut = uMotion * step(.965, fract(uTime * .21 + iD.y * .37)); p.y *= 1. - .88 * shut; mat2 r = turn(iD.z);
+    p *= 1.32; p += vec3(.352, o.height * .60, 0.); p.xz = r * p.xz; n.xz = r * n.xz;
+  } else p.y += o.height * .9;
+  p *= o.size * (shown ? 1. : 0.); vWorld = o.at + p; vNormal = n; vColor = aColor * mix(uRider > 3. ? vec3(1.) : vec3(.62, .64, .7), iC.rgb, aSurface.x); vAo = 1.;
+  vExtra = vec4(iD.w, 0., 0., 0.); gl_Position = shown ? uView * vec4(vWorld, 1.) : vec4(2., 2., 2., 1.);
+}`;
+
+  /* Animals. iA = from x, from z, to x, to z; iB = start, span, kind, phase; iC = yaw before, yaw now, fresh, size. */
+  const ANIMAL_VS = HEAD + MESH_IN + GROUND + CLOCK + `
+uniform mat4 uView; uniform vec3 uPivot[8]; uniform float uHop; out vec3 vWorld; out vec3 vNormal; out vec3 vColor; out vec4 vExtra; out float vAo;
+void main() {
+  float t = progress(iB.x, iB.y), going = step(.01, distance(iA.xy, iA.zw)) * step(t, .999), rest = 1. - going, time = uTime * uMotion + iB.w * 7.;
+  vec3 p = aPos, n = aNormal; int part = int(aSurface.z + .5); vec3 pivot = uPivot[part]; float swing = 0., stride = sin(t * 12.566 * (1. + uHop * .5) + iB.w);
+  float graze = smoothstep(.25, .6, sin(time * .37 + iB.w * 5.)) * rest;
+  if (part >= 2 && part <= 5) swing = going * .62 * stride * ((part == 2 || part == 5) ? 1. : -1.) * (uHop > .5 ? ((part < 4) ? 1. : -1.) * ((part == 2 || part == 5) ? 1. : -1.) : 1.);
+  else if (part == 1) swing = -graze * .95 + sin(time * .8) * .05; else if (part == 7) { swing = -graze * .95 * step(uHop, .5) + .22 * step(.94, fract(time * .23)) * sin(time * 40.); pivot = part == 7 ? uPivot[uHop > .5 ? 7 : 1] : pivot; }
+  else if (part == 6) swing = sin(time * (rest > .5 ? 2.2 : 9.)) * .16;
+  p -= pivot; mat2 r = turn(swing); p.xy = r * p.xy; n.xy = r * n.xy;
+  if (part == 6) { mat2 w = turn(sin(time * 5.) * .3); p.xz = w * p.xz; } p += pivot;
+  float leap = going * (uHop > .5 ? abs(sin(t * 9.4248)) * .2 : abs(sin(t * 12.566)) * .035); mat2 lean = turn(going * uHop * cos(t * 18.85) * .22); p.xy = lean * p.xy; n.xy = lean * n.xy;
+  float delta = iC.y - iC.x; delta -= 6.28318 * floor(delta / 6.28318 + .5); mat2 yaw = turn(iC.x + delta * glide(min(1., t * 2.5)));
+  p.xz = yaw * p.xz; n.xz = yaw * n.xz; p *= iC.w; vec2 at = mix(iA.xy, iA.zw, t); vWorld = vec3(at.x, groundAt(at) - .02 + leap, at.y) + p;
+  vNormal = n; vColor = aColor; vAo = aSurface.y; vExtra = vec4(iC.z, 0., 0., 0.); gl_Position = uView * vec4(vWorld, 1.);
+}`;
+
+  const SHADOW_FS = HEAD + `void main() {}`;
+  /* Soft darkness where things touch the ground: iA..iD as for a cell or an animal. */
+  const CONTACT_VS = HEAD + MESH_IN + GROUND + CLOCK + `
+uniform mat4 uView; uniform float uSpread; out vec2 vUv;
+void main() { float t = progress(iB.x, iB.y); vec2 at = mix(iA.xy, iA.zw, glide(t)), p = at + aPos.xz * uSpread; vUv = aPos.xz; gl_Position = uView * vec4(p.x, groundAt(p) + .03, p.y, 1.); }`;
+  const CONTACT_FS = HEAD + `in vec2 vUv; layout(location=0) out vec4 color;
+void main() { float d = length(max(abs(vUv) - .35, 0.)) / .65; color = vec4(vec3(.01, .015, .03), .5 * pow(max(0., 1. - d), 2.)); }`;
+
+  /* Particles fly on their own from where they were born. iA = position, birth;
+     iB = velocity, life; iC = colour, size; iD = gravity, glow, home x, home z (0 = none). */
+  const PARTICLE_VS = HEAD + MESH_IN + GROUND + CLOCK + `
+uniform mat4 uView; out vec3 vWorld; out vec3 vNormal; out vec3 vColor; out vec2 vLook;
+void main() {
+  float age = uTime - iA.w, t = age / iB.w; if (t < 0. || t >= 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
+  vec3 at = iA.xyz + iB.xyz * age + vec3(0., -.5 * iD.x * age * age, 0.);
+  if (iD.z > 0.) { float k = glide(t); vec3 home = vec3(iD.z, groundAt(iD.zw) + .35, iD.w); at = mix(at, home, k * k); }
+  float floor_ = groundAt(at.xz) + iC.a * .5; if (iD.x > 0.) at.y = max(at.y, floor_);
+  float size = iC.a * smoothstep(0., .12, t) * (1. - smoothstep(.55, 1., t)); vWorld = at + aPos * size; vNormal = aNormal; vColor = iC.rgb; vLook = vec2(iD.y, 1. - t); gl_Position = uView * vec4(vWorld, 1.);
+}`;
+  const PARTICLE_FS = HEAD + LIGHT + `in vec3 vWorld; in vec3 vNormal; in vec3 vColor; in vec2 vLook; layout(location=0) out vec4 color;
+void main() { vec3 n = normalize(vNormal); color = vec4(lit(vColor, n, 1., 1., .5) + vColor * vLook.x * (.4 + .6 * vLook.y), 1.); }`;
+  /* Flat rings that spread over the ground: iA = x, z, birth, life; iB = from, to radius; iC = colour, strength. */
+  const RING_VS = HEAD + MESH_IN + GROUND + CLOCK + `
+uniform mat4 uView; out vec2 vUv; out vec4 vColor; out float vAge;
+void main() { float t = (uTime - iA.z) / iA.w; if (t < 0. || t >= 1.) { gl_Position = vec4(2., 2., 2., 1.); return; }
+  float r = mix(iB.x, iB.y, 1. - pow(1. - t, 3.)); vec2 p = iA.xy + aPos.xz * r; vUv = aPos.xz; vColor = iC; vAge = t; gl_Position = uView * vec4(p.x, groundAt(p) + .07, p.y, 1.); }`;
+  const RING_FS = HEAD + `in vec2 vUv; in vec4 vColor; in float vAge; layout(location=0) out vec4 color;
+void main() { float d = length(vUv), band = smoothstep(.62, .84, d) * (1. - smoothstep(.9, 1., d)); color = vec4(vColor.rgb * vColor.a * band * (1. - vAge), 0.); }`;
+  /* Things in the air around the camera: pollen and fireflies over grass and forest,
+     snow over the tundra, sand over the desert, embers over lava. */
+  const AIR_VS = HEAD + MESH_IN + GROUND + CLOCK + `
+uniform mat4 uView; uniform vec3 uAround; uniform vec3 uEye; uniform sampler2D uBiome, uLayers; out vec2 vUv; out vec4 vColor;
+void main() {
+  vec3 seed = iA.xyz; float box = uAround.z, time = uTime * uMotion; vec2 drift = vec2(.16, .10) * time;
+  vec2 at = (seed.xy + floor((uAround.xy - drift) / box - seed.xy + .5)) * box + drift; if (any(lessThan(at, vec2(0.))) || any(greaterThan(at, uWorld))) { gl_Position = vec4(2., 2., 2., 1.); return; }
+  vec4 biome = texture(uBiome, at / uWorld); float seen = texture(uLayers, at / uWorld).a, phase = seed.z * 31., h, size, bright; vec3 tint;
+  if (biome.a > .3) { float rise = fract(seed.z * 7. + time * .28); h = rise * 2.2; tint = vec3(4.5, 1.3, .2); size = .028 * (1. - rise); bright = 1.; }
+  else if (biome.b > .5) { float fall = fract(seed.z * 5. - time * .07); h = fall * 5.; at += vec2(sin(time * .7 + phase), cos(time * .6 + phase)) * .35; tint = vec3(1.5); size = .024; bright = .75 * smoothstep(0., .08, fall); }
+  else if (biome.g > .5) { h = .12 + .5 * fract(seed.z * 9.); at += vec2(1.7, .7) * (fract(time * .13 + seed.z) - .5); tint = vec3(1.25, .9, .5); size = .016; bright = .5 * sin(3.14159 * fract(time * .13 + seed.z)); }
+  else { h = .5 + 1.2 * fract(seed.z * 3.) + sin(time * .8 + phase) * .25; at += vec2(sin(time * .5 + phase), cos(time * .43 + phase * 1.7)) * .5; float blink = pow(.5 + .5 * sin(time * 1.6 + phase * 3.), 4.); tint = mix(vec3(1.5, 1.4, .9), vec3(1.6, 2.2, .5), biome.r); size = .017; bright = mix(.35, blink, biome.r); }
+  vec3 center = vec3(at.x, groundAt(at) + h, at.y), front = normalize(uEye - center), right = normalize(cross(vec3(0., 1., 0.), front)), up = cross(front, right);
+  vec3 p = center + (right * aPos.x + up * aPos.z) * size * 2.2; vUv = aPos.xz; vColor = vec4(tint, bright * smoothstep(.6, .95, seen)); gl_Position = uView * vec4(p, 1.);
+}`;
+  const AIR_FS = HEAD + `in vec2 vUv; in vec4 vColor; layout(location=0) out vec4 color;
+void main() { float d = dot(vUv, vUv); color = vec4(vColor.rgb * vColor.a * (exp(-d * 5.) - .0067) , 0.); }`;
+
+  const SCREEN_VS = HEAD + `out vec2 vUv; void main() { vec2 p = vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.); vUv = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }`;
+  /* Bloom: halve with a wide filter (the first step keeps only bright light), then add back up. */
+  const DOWN_FS = HEAD + `uniform sampler2D uImage; uniform vec2 uTexel; uniform float uKeep; in vec2 vUv; layout(location=0) out vec4 color;
+void main() { vec3 c = texture(uImage, vUv).rgb * 4.; for (int k = 0; k < 4; k++) c += texture(uImage, vUv + uTexel * vec2(k < 2 ? -1. : 1., (k & 1) == 0 ? -1. : 1.)).rgb; c /= 8.;
+  if (uKeep > 0.) { float l = max(c.r, max(c.g, c.b)); c = min(c * max(0., l - uKeep) / max(l, .001), vec3(6.)); } color = vec4(c, 1.); }`;
+  const UP_FS = HEAD + `uniform sampler2D uImage; uniform vec2 uTexel; in vec2 vUv; layout(location=0) out vec4 color;
+void main() { vec3 c = vec3(0.); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) c += texture(uImage, vUv + uTexel * vec2(x, y)).rgb * float((2 - abs(x)) * (2 - abs(y))); color = vec4(c / 16., 1.); }`;
+  /* Tone curve, a gentle grade, and the page's own background behind the land. */
+  const COMPOSITE_FS = HEAD + `
+uniform sampler2D uImage, uBloom; uniform float uBloomAmount, uExposure, uLightPage; uniform vec3 uBack, uHaze; uniform vec2 uAspect; in vec2 vUv; layout(location=0) out vec4 color;
+vec3 curve(vec3 x) { return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
+void main() {
+  vec4 scene = texture(uImage, vUv); vec3 bloom = texture(uBloom, vUv).rgb * uBloomAmount; float cover = clamp(scene.a, 0., 1.);
+  vec3 c = curve((scene.rgb + bloom) * uExposure); float g = dot(c, vec3(.3, .59, .11)); c = mix(vec3(g), c, 1.1); c = pow(clamp(c, 0., 1.), vec3(1. / 2.2));
+  vec2 d = (vUv - vec2(.5, .47)) * uAspect; vec3 back = mix(uHaze, uBack, smoothstep(.05, .85, length(d)));
+  back += uLightPage > .5 ? vec3(0.) : pow(clamp(bloom * .6, 0., 1.), vec3(1. / 2.2)) * .5; c *= 1. - .16 * smoothstep(.45, 1.05, length(d)) * (1. - uLightPage);
+  float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5; color = vec4(mix(back, c, cover) + dither / 255., 1.);
+}`;
+
+  V.GL.SHADERS = {
+    ground: [GROUND_VS, GROUND_FS], cliff: [CLIFF_VS, CLIFF_FS], prop: [PROP_VS, PROP_FS], cell: [CELL_VS, CELL_FS], ghost: [CELL_VS, GHOST_FS],
+    rider: [RIDER_VS, PROP_FS], animal: [ANIMAL_VS, PROP_FS], propShadow: [PROP_VS, SHADOW_FS], cellShadow: [CELL_VS, SHADOW_FS], animalShadow: [ANIMAL_VS, SHADOW_FS],
+    contact: [CONTACT_VS, CONTACT_FS], particle: [PARTICLE_VS, PARTICLE_FS], ring: [RING_VS, RING_FS], air: [AIR_VS, AIR_FS],
+    down: [SCREEN_VS, DOWN_FS], up: [SCREEN_VS, UP_FS], composite: [SCREEN_VS, COMPOSITE_FS],
+  };
+})(typeof window === 'undefined' ? globalThis : window);

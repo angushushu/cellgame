@@ -7,6 +7,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from shared import RENDERER_SCRIPTS
 
 
 class Inspector(HTMLParser):
@@ -117,9 +119,14 @@ def main():
     assert css.count("{") == css.count("}"), "unbalanced braces in ui.css"
     for name in (".topbar", ".panel", ".btn", ".tabs", ".theme-toggle", "[data-theme=light]", ".map-frame", ".map-hud", ".stats", ".organism-tooltip"):
         assert name in css, f"ui.css lacks {name}"
-    for name in ("first_steps.js", "world_view.js", "world_view_models.js", "world_view_25d.js", "theme.js"):
+    for name in ("first_steps.js", "theme.js", *RENDERER_SCRIPTS.values()):
         subprocess.run(["node", "--check", str(ROOT / "shared" / name)], check=True)
-    subprocess.run(["node", str(ROOT / "tests" / "world_view_test.js")], check=True)
+    for page in ("client/console.html", "server/spectator.html"):
+        html = (ROOT / page).read_text(encoding="utf-8")
+        places = [html.index(f'<script src="{path}"></script>') for path in RENDERER_SCRIPTS]
+        assert places == sorted(places), f"{page} loads the renderer in the wrong order"
+    for name in ("world_view_test.js", "world_view_3d_test.js"):
+        subprocess.run(["node", str(ROOT / "tests" / name)], check=True)
     print("UI CONTRACT TEST PASSED")
 
 
