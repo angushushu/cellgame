@@ -15,7 +15,8 @@
   const FLOATS = 16, REST = 0, MOVE = 1, BIRTH = 2, STRIKE = 3, DYING = 4, EAT = 5, STRUCK = 6;
   const ARMOURED = 1, OWN = 2, LEADER = 4, NECK = 8;
   const TOWARDS_VIEWER = Math.PI / 4;
-  const MAX_PARTICLES = 2048, MAX_RINGS = 256, MAX_BURSTS = 90;   // bursts per tick
+  const MAX_PARTICLES = 2048, MAX_RINGS = 256, MAX_BURSTS = 90, MAX_PRINTS = 1500;   // bursts per tick
+  const PRINTS_LAST = {3: 26, 4: 60};        // seconds a track stays in sand and in snow; grass only bows
   const BONDS = [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]];
   const LEAF_GREEN = linear([130, 220, 90]), BERRY_RED = linear([240, 80, 130]), TEAL = linear([80, 230, 205]), SPARK = linear([255, 176, 70]);
   const DEBRIS = {1: linear([140, 102, 74]), 2: linear([150, 154, 164]), 3: linear([228, 200, 142])};
@@ -40,7 +41,7 @@
       this.width = width; this.height = height;
       this.terrain = new Terrain(width, height); this.props = new Props(width, height);
       this.cells = new List(); this.necks = new List(); this.animals = {1: new List(), 2: new List(), 3: new List()};
-      this.particles = new Pool(MAX_PARTICLES); this.rings = new Pool(MAX_RINGS);
+      this.particles = new Pool(MAX_PARTICLES); this.rings = new Pool(MAX_RINGS); this.prints = new Pool(MAX_PRINTS);
       this.poses = new Map(); this.animalPoses = new Map();
       this.data = null; this.updatedAt = 0; this.interval = 1; this.settled = 0; this.random = V.GL.random(1234);
     }
@@ -50,7 +51,7 @@
       if (last && gap > .03) this.interval = this.interval * .5 + Math.min(4, gap) * .5;
       this.span = Math.max(.16, Math.min(.62, this.interval * .92));
       this.bursts = 0;
-      const land = this.terrain.update(d), props = this.props.update(d, now, moving);
+      const land = this.terrain.update(d, now), props = this.props.update(d, now, moving);
       if (moving) for (const [x, y, kind] of this.props.broken.slice(0, 24)) this.burst(x + .5, y + .5, .4, 12, DEBRIS[kind], {speed: 1.5, up: 2.4, size: .075, gravity: 8, life: .9}, now);
       if (moving) for (const [x, y, kind] of this.props.pushed.slice(0, 40)) this.burst(x + .5, y + .5, .05, 5, DEBRIS[kind], {speed: .7, up: .7, size: .05, gravity: 2.4, life: .6}, now);
       this.trackCells(d, last, moving ? events || [] : [], now, moving, colorOf);
@@ -121,6 +122,7 @@
             pose.start = now; pose.span = pose.kind === EAT ? .5 : Math.min(.45, this.span);
           } else {
             const [sx, sy] = old ? this.shown(old, now) : [tx, ty];
+            if (kind === MOVE) this.print(d, sx, sy, tx, ty, now, this.span, 0);
             Object.assign(pose, {fx: sx, fy: sy, kind, start: now, span: kind === BIRTH ? Math.min(.6, this.span * 1.2) : this.span, face: old ? old.face : TOWARDS_VIEWER});
             if (kind === MOVE) { left.add(source); pose.before = old ? old.bonds : 0; if (Math.hypot(tx - sx, ty - sy) > .2) pose.face = Math.atan2(ty - sy, tx - sx); } else pose.before = 0;
           }
@@ -212,6 +214,11 @@
     particle(at, speed, life, color, size, o, now) {
       this.particles.push(now + life, ...at, now, ...speed, life, ...color, size, o.gravity || 0, o.glow || 0, o.home ? o.home[0] : 0, o.home ? o.home[1] : 0);
     }
+    /* A track from one tile to another, where the ground keeps one. */
+    print(d, x, y, tx, ty, now, span, kind) {
+      const i = Math.floor(ty) * this.width + Math.floor(tx), life = d.biomes && PRINTS_LAST[d.biomes[i]];
+      if (life && Math.hypot(tx - x, ty - y) < 3) this.prints.push(now + life, x, y, tx, ty, now, span, life, kind, 0, 0, 0, 0, 0, 0, 0, 0);
+    }
     ring(x, y, from, to, color, strength, life, now) { this.rings.push(now + life, x, y, now, life, from, to, 0, 0, ...color, strength, 0, 0, 0, 0); }
 
     /* Animals carry no number: pair each one that vanished with the nearest new one of its kind. */
@@ -238,6 +245,7 @@
       const span = Math.max(.35, Math.min(1.1, this.interval * .95));
       for (const [i, p] of poses) {
         p.used = false;
+        if (p.start === now && (p.fx !== p.tx || p.fy !== p.ty)) this.print(d, p.fx, p.fy, p.tx, p.ty, now, span, p.kind);
         this.animals[p.kind].push(p.fx, p.fy, p.tx, p.ty, p.start, span, 0, p.phase, p.before, p.yaw, d.seen && d.seen[i] === 2 ? 0 : 1, 1.12 + .22 * p.phase, 0, 0, 0, 0);
       }
       this.animalPoses = poses;

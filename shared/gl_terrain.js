@@ -14,6 +14,7 @@
   const FOREST = 2, DESERT = 3, TUNDRA = 4;
   const WOOD = 1, STONE = 2, SAND = 3, BERRY = 1, LAVA = 2, THORN = 3;
   const LONG_AGO = -100;
+  const TRACKS_LAST = 14, SNOW_TRACKS_LAST = 45;   // seconds until two thirds of a track are gone
   const linear = V.GL.linear;
 
   function hash(x, y, k) {
@@ -46,15 +47,16 @@
 
   class Terrain {
     constructor(width, height) {
-      this.width = width; this.height = height;
+      this.width = width; this.height = height; this.middle = 0;      // mean height of the land
       this.heights = new Float32Array((width + 1) * (height + 1));
       this.biome = new Uint8Array(width * height * 4);     // shares of forest, desert, tundra, lava
       this.layers = new Uint8Array(width * height * 4);    // plants, berries, thorns, sight
       this.shade = new Uint8Array(width * height).fill(255);
+      this.trail = new Uint8Array(width * height); this.worn = new Float32Array(width * height); this.trodAt = 0;   // where something walked, 0..255
       this.biomes = null; this.materials = null; this.seen = null; this.blocks = null;
     }
     /* Which of land (heights and biomes), layers and shade changed. */
-    update(d) {
+    update(d, now = 0) {
       const land = this.shaped === undefined || !same(this.biomes, d.biomes) || !same(this.materials, d.materials) || !same(this.seen, d.seen);
       const shade = land || !same(this.blocks, d.blocks);
       if (land) {
@@ -62,7 +64,7 @@
         this.shapeLand(d); this.shaped = true;
       }
       if (shade) { this.blocks = d.blocks; this.shadeBlocks(d); }
-      this.paintLayers(d);
+      this.paintLayers(d); this.tread(d, now);
       return {land, shade, layers: true};
     }
     shapeLand(d) {
@@ -72,7 +74,7 @@
         this.biome.fill(0, i * 4, i * 4 + 4);
         if (b >= FOREST) this.biome[i * 4 + b - FOREST] = 255;
         if (m === LAVA) { this.biome[i * 4 + 3] = 255; pit[i] = 1; }
-        lift[i] = b === TUNDRA ? .62 : b === FOREST ? .16 : b === DESERT ? .04 : 0;
+        lift[i] = b === TUNDRA ? 1.35 : b === FOREST ? .42 : b === DESERT ? -.12 : 0;
       }
       const raised = blur(blur(lift, W, H, 2), W, H, 2), sunk = blur(pit, W, H, 1);
       for (let y = 0; y <= H; y++) for (let x = 0; x <= W; x++) {
@@ -81,10 +83,11 @@
           if (i < 0 || j < 0 || i >= W || j >= H) continue;
           const k = j * W + i; r += raised[k]; s += sunk[k]; dry += this.biome[k * 4 + 1] / 255; n++;
         }
-        const hills = smoothNoise(x / 12, y / 12, 91) * .62 + smoothNoise(x / 5, y / 5, 92) * .2;
-        const ripple = dry / n * .07 * Math.sin((x * .8 + y * 1.5 + smoothNoise(x / 6, y / 6, 93) * 6) * .9);
+        const hills = smoothNoise(x / 25, y / 25, 90) * 4.4 + smoothNoise(x / 11, y / 11, 91) * 1.1 + smoothNoise(x / 5, y / 5, 92) * .2;
+        const ripple = dry / n * .15 * Math.sin((x * .8 + y * 1.5 + smoothNoise(x / 6, y / 6, 93) * 6) * .62);
         this.heights[y * (W + 1) + x] = hills + r / n + ripple - .42 * s / n;
       }
+      this.middle = this.heights.reduce((sum, h) => sum + h, 0) / this.heights.length;
     }
     shadeBlocks(d) {
       const W = this.width, H = this.height, weight = [0, .42, .62, .22];
@@ -106,6 +109,16 @@
         const seen = d.seen ? d.seen[i] : 1, m = seen && d.materials ? d.materials[i] : 0, food = seen ? Math.min(1, d.food[i] / scale / 15) : 0;
         out[k] = m === 0 && food > 0 ? 70 + 185 * food : 0; out[k + 1] = m === BERRY ? 255 : 0; out[k + 2] = m === THORN ? 255 : 0;
         out[k + 3] = seen === 1 ? 255 : seen ? 128 : 0;
+      }
+    }
+    /* Whoever stands on a tile treads it down; it recovers with time, snow slowly. */
+    tread(d, now) {
+      const {worn, trail, biome} = this, gap = Math.max(0, now - this.trodAt), soft = Math.exp(-gap / TRACKS_LAST), snow = Math.exp(-gap / SNOW_TRACKS_LAST);
+      this.trodAt = now;
+      for (let i = 0; i < worn.length; i++) {
+        if ((d.owners && d.owners[i] > 0 || d.fauna && d.fauna[i]) && (!d.seen || d.seen[i] === 1)) worn[i] = Math.min(1, worn[i] + .8);
+        else if (worn[i]) worn[i] = worn[i] < .02 ? 0 : worn[i] * (biome[i * 4 + 2] ? snow : soft);
+        trail[i] = 255 * worn[i];
       }
     }
     heightAt(x, y) {
@@ -254,13 +267,15 @@
       const material = d.materials ? d.materials[i] : 0, food = d.food[i], berry = material === BERRY;
       if ((!berry && !(food > 0)) || material >= LAVA || (d.blocks && d.blocks[i]) || d.owners[i]) return;
       const B = this.batches, fresh = d.seen && d.seen[i] === 2 ? 0 : 1, yaw = hash(x, y, 1) * 6.283, wide = .95 + .25 * hash(x, y, 2);
-      if (berry) B.bush0.push(x + .5, y + .5, yaw, wide, 1, .05, fresh, 0, tone(LEAF[2][1], .95 + .2 * hash(x, y, 3)), 0, null, LONG_AGO, 1);
+      // Bushes stand a little off the middle of their tile, or a thicket would look like an orchard.
+      const bx = x + .5 + (hash(x, y, 4) - .5) * .42, by = y + .5 + (hash(x, y, 5) - .5) * .42, girth = .8 + .55 * hash(x, y, 2), tall = .75 + .55 * hash(x, y, 6);
+      if (berry) B.bush0.push(bx, by, yaw, girth, tall, .05, fresh, 0, tone(LEAF[2][Math.floor(hash(x, y, 7) * 3)], .92 + .36 * hash(x, y, 3)), 0, null, LONG_AGO, 1);
       if (!(food > 0)) return;
       // A plant grows from the size it had; one that a cell stood on grows from nothing.
       const full = 15 * (d.foodScale || 1), amount = Math.min(1, food / full), size = 1.05 + .7 * amount;
       const known = animate && last && last.food && (!last.seen || last.seen[i]), old = !known ? food : last.owners[i] ? 0 : last.food[i];
       const from = old > 0 ? (1.05 + .7 * Math.min(1, old / full)) / size : 0, start = Math.abs(from - 1) > .01 ? now : LONG_AGO;
-      if (berry) { B.berries0.push(x + .5, y + .5, yaw, wide, 1, .05, fresh, 0, tone(RED, .85 + .3 * amount), .12, null, start, Math.min(1, from)); return; }
+      if (berry) { B.berries0.push(bx, by, yaw, girth, tall, .05, fresh, 0, tone(RED, .85 + .3 * amount), .12, null, start, Math.min(1, from)); return; }
       const biome = d.biomes ? d.biomes[i] || 1 : 1, clumps = 1 + (amount > .3 ? 1 : 0) + (amount > .65 ? 1 : 0), turn = hash(x, y, 60) * 6.283, r = clumps === 1 ? .12 : .23;
       const bloom = amount > .5 && biome <= FOREST && hash(x, y, 64) < .3, green = GRASS[biome] || GRASS[1];
       for (let k = 0; k < clumps; k++) {

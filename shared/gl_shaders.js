@@ -67,10 +67,12 @@ void main() {
   vWorld = vec3(p.x, h, p.y); gl_Position = uView * vec4(vWorld, 1.);
 }`;
   const GROUND_FS = HEAD + LIGHT + MEMORY + MEADOW + `
-uniform vec2 uWorld; uniform sampler2D uBiome, uLayers, uShade; uniform float uGrid, uGlow, uNear, uRelief; uniform vec3 uUnknown;
+uniform vec2 uWorld; uniform sampler2D uBiome, uLayers, uShade, uTrail; uniform float uGrid, uGlow, uNear, uRelief; uniform vec3 uUnknown;
 in vec3 vWorld; in vec3 vNormal; layout(location=0) out vec4 color;
 /* How high the top layer lies: snow over turf over sand. */
 float lap(vec2 p) { vec4 b = smoothstep(vec4(.40), vec4(.60), texture(uBiome, p / uWorld)); return b.b + .45 * b.r - .55 * b.g - .8 * b.a; }
+/* Long ridges the wind has carved into the snow. */
+float drift(vec2 p) { return textureLod(uNoise, vec2(p.x * .012 + p.y * .008, p.y * .041 - p.x * .021), 1.).g * .86 + textureLod(uNoise, vec2(p.x * .05 + p.y * .03, p.y * .15 - p.x * .07), 1.).r * .14; }
 void main() {
   vec2 p = vWorld.xz; vec4 n1 = texture(uNoise, p * .037), n2 = texture(uNoise, p * .19), n3 = texture(uNoise, p * .83);
   vec2 warped = p + (vec2(n1.r + n2.g, n1.b + n2.r) - 1.) * 1.25;
@@ -79,11 +81,18 @@ void main() {
   float seen = texture(uLayers, (p + (n1.rg - .5) * .8) / uWorld).a, blotch = n1.g * .6 + n2.r * .4, grain = n3.r - .5;
   float ripple = sin((p.x * .8 + p.y * 1.5 + n1.r * 9. + n2.g * 1.6) * 3.1);
   vec3 sand = mix(vec3(.47, .300, .145), vec3(.64, .450, .235), smoothstep(.25, .75, blotch)) * (1. + .075 * ripple);
-  vec3 snow = mix(vec3(.40, .50, .65), vec3(.68, .735, .80), smoothstep(.24, .70, blotch));
+  vec3 snow = mix(vec3(.31, .41, .58), vec3(.60, .665, .755), smoothstep(.22, .74, blotch));
   vec3 base = mix(mix(meadow(blotch, biome.r), sand, biome.g), snow, biome.b);
   float green = (1. - biome.b) * (1. - .6 * biome.g);
+  vec2 sunward = normalize(uSun.xz);
   // Where one kind of land laps over another, its rim catches the sun or throws a shade.
-  vec2 sunward = normalize(uSun.xz) * .20; float here = lap(warped), rise = lap(warped + sunward) - here, fall = here - lap(warped - sunward);
+  vec2 rim = sunward * .20; float here = lap(warped), rise = lap(warped + rim) - here, fall = here - lap(warped - rim);
+  float carved = 0.;
+  if (biome.b > .01) { float height = drift(p); float calm = .3 + .7 * uNear;      // from afar the ridges run together
+    carved = (height - drift(p + sunward * 1.1)) * biome.b * calm; base = mix(base, vec3(.32, .42, .59), smoothstep(.55, .28, height) * .4 * biome.b * calm); }
+  // Trodden turf shows a little earth.
+  float worn = smoothstep(.25, .75, texture(uTrail, (p + (n2.rg - .5) * .35) / uWorld).r); base = mix(base, base * vec3(.80, .74, .74) + vec3(.020, .010, .004), worn * .5 * green);
+  base *= mix(vec3(.80, .86, .90), vec3(1.12, 1.07, .98), smoothstep(.6, 5.2, vWorld.y));       // damp hollows, sunny tops
   // Blades, leaf litter, pebbles: streaks and dots too small to be worth a model.
   float blade = texture(uNoise, vec2((p.x - p.y) * 1.5, (p.x + p.y) * .42)).a - .5; base *= 1. + blade * .42 * green * (.45 + .25 * uNear);
   vec2 spot = p * 2.4, id = floor(spot); vec4 dice = fract(sin(dot(id, vec2(127.1, 311.7)) + vec4(0., 1.7, 3.1, 5.3)) * 43758.5453); float dots = (1. - smoothstep(.05, .09, length(fract(spot) - .25 - dice.rg * .5))) * step(.8, dice.b) * uNear;
@@ -94,7 +103,7 @@ void main() {
   vec3 n = normalize(vNormal * vec3(uRelief, 1., uRelief) + vec3(grain, 0., n3.g - .5) * .16 + vec3(ripple * .05 * biome.g, 0., ripple * .09 * biome.g));
   float shade = texture(uShade, p / uWorld).r, sun = shadowAt(vWorld, vNormal) * clouds(p);
   vec3 c = lit(base, n, shade, sun * mix(1., shade, .35), .15);
-  c *= 1. - .42 * clamp(rise, 0., 1.) * sun + .20 * clamp(-fall, 0., 1.) * sun;
+  c *= 1. + clamp(carved * 2.6, -.26, .22) * sun; c *= 1. - .42 * clamp(rise, 0., 1.) * sun + .20 * clamp(-fall, 0., 1.) * sun;
   vec3 toEye = normalize(uEye - vWorld);
   float sparkle = pow(max(0., texture(uNoise, p * 2.3 + toEye.xz * .35).b - .72) * 3.6, 6.) * biome.b; c += sparkle * sun * uSunColor * .5;
   vec2 cell = abs(fract(p) - .5); float line = smoothstep(.47, .5, max(cell.x, cell.y)); c *= 1. - line * uGrid;
@@ -156,7 +165,7 @@ void main() {
      data is sent. uField = first cell x, z, cells per side, size of a cell;
      uLook = height, middle x, z of the field, width of a pixel at distance 1. */
   const BLADE_VS = HEAD + GROUND + CLOCK + MEADOW + `
-uniform mat4 uView; uniform vec4 uField, uLook; uniform vec3 uEye; uniform vec2 uWind; uniform sampler2D uNoise, uBiome, uLayers;
+uniform mat4 uView; uniform vec4 uField, uLook; uniform vec3 uEye; uniform vec2 uWind; uniform sampler2D uNoise, uBiome, uLayers, uTrail;
 centroid out vec3 vWorld; centroid out vec3 vColor; centroid out vec3 vNormal; centroid out float vTip;   // centroid: a blade can be thinner than a pixel
 void main() {
   gl_Position = vec4(2., 2., 2., 1.); vWorld = vec3(0.); vColor = vec3(0.); vNormal = vec3(0., 1., 0.); vTip = 0.;
@@ -172,11 +181,12 @@ void main() {
   vec3 foot = vec3(root.x, groundAt(root), root.y); vec4 test = uView * vec4(foot, 1.); if (abs(test.x) > test.w * 1.08 || abs(test.y) > test.w * 1.08) return;
   float high = mix(.13, .29, tall) * (.55 + .75 * own.z) * mix(1., .72, biome.r) * (1. + .35 * layer.r) * green * edge * uLook.x, far = distance(foot, uEye);
   vec2 across = normalize(vec2(-(uEye.z - foot.z), uEye.x - foot.x) + (own.wx - .5) * far * .9); float wide = max(.022 + .016 * own.w, far * uLook.w * .6);
+  float worn = texture(uTrail, root / uWorld).r; high *= 1. - .62 * worn;
   float gust = texture(uNoise, at * .023 - uTime * uMotion * uWind * .085).r, sway = sin(uTime * 2.6 * uMotion + at.x * 1.3 + at.y * .9 + own.x * 5.) * .10;
-  vec2 bend = (own.yz - .5) * .9 + uWind * (smoothstep(.35, .8, gust) * 1.5 + sway); vec3 p = foot; vTip = corner == 2 ? 1. : 0.;
+  vec2 bend = (own.yz - .5) * (.9 + 2.2 * worn) + uWind * (smoothstep(.35, .8, gust) * 1.5 + sway); vec3 p = foot; vTip = corner == 2 ? 1. : 0.;
   if (corner == 2) { p.xz += bend * high; p.y += high * (1. - .25 * min(1., dot(bend, bend))); } else { p.xz += across * wide * (corner == 0 ? -1. : 1.); p.y -= .015; }
   float e = .6; vNormal = normalize(vec3(foot.y - groundAt(root + vec2(e, 0.)), e, foot.y - groundAt(root + vec2(0., e))));
-  vec3 base = meadow(n1.g * .6 + n2.r * .4, biome.r); base = mix(base, mix(vec3(.065, .19, .03), vec3(.13, .27, .045), n2.b), layer.r * .5);
+  vec3 base = meadow(n1.g * .6 + n2.r * .4, biome.r); base = mix(base, mix(vec3(.065, .19, .03), vec3(.13, .27, .045), n2.b), layer.r * .5) * mix(vec3(.80, .86, .90), vec3(1.12, 1.07, .98), smoothstep(.6, 5.2, foot.y));
   vColor = base * (vTip > .5 ? 1.30 + .50 * own.w : .62) * mix(vec3(1.), vec3(1.12, 1.03, .78), step(.8, own.x) * vTip); vWorld = p; gl_Position = uView * vec4(p, 1.);
 }`;
   const BLADE_FS = HEAD + LIGHT + `
@@ -212,6 +222,14 @@ void main() {
   color = vec4(hazy(remembered(c, vExtra.x), vWorld), 1.);
 }`;
 
+  /* Crumbs of land around the big one. iA = x, y, z, size; iB = yaw, phase. */
+  const ISLET_VS = HEAD + MESH_IN + CLOCK + `
+uniform mat4 uView; out vec3 vWorld; out vec3 vNormal; out vec3 vColor; out vec4 vExtra; out float vAo;
+void main() {
+  mat2 r = turn(iB.x + sin(uTime * uMotion * .11 + iB.y) * .06); vec3 p = aPos * iA.w, n = aNormal; p.xz = r * p.xz; n.xz = r * n.xz;
+  vWorld = iA.xyz + p + vec3(0., sin(uTime * uMotion * .32 + iB.y) * .16 * iA.w, 0.); vNormal = n; vColor = aColor; vAo = aSurface.y; vExtra = vec4(1., 0., 0., 0.); gl_Position = uView * vec4(vWorld, 1.);
+}`;
+
   /* Cells. iA = from x, from z, to x, to z; iB = start, span, kind, fullness;
      iC = colour, look (1 armoured, 2 own, 4 leads its body); iD = links now + links before / 256, body phase, facing, fresh.
      Kinds: 0 rest, 1 move, 2 birth, 3 strike, 4 dying, 5 eat, 6 struck. */
@@ -227,7 +245,7 @@ Pose poseOf(vec4 a, vec4 b, vec4 d) {
   else if (k == 5.) squash = .16 * sin(9.4 * t) * (1. - t);
   else if (k == 6.) { at += vec2(sin(t * 38.), cos(t * 31.)) * .07 * (1. - t); o.flash = 1. - t; squash = -.16 * sin(3.14159 * t); }
   float breath = sin(uTime * 1.5 + d.y) * .035 * uMotion;
-  o.height = mix(.44, .72, b.w) * (1. + breath + squash); o.at = vec3(at.x, groundAt(at) - .05 + hop, at.y); return o;
+  o.height = mix(.44, .72, b.w) * (1. + breath + squash); o.at = vec3(at.x, groundAt(at) - .07 + hop, at.y); return o;
 }`;
   const CELL_VS = HEAD + MESH_IN + GROUND + CLOCK + CELL_MOTION + `
 uniform mat4 uView; uniform float uGrow; out vec3 vWorld; out vec3 vNormal; out vec3 vCenter; out vec4 vTint; out vec4 vExtra;
@@ -241,6 +259,9 @@ void main() {
   vec3 core = extent - vec3(r * (1. - lx), min(r, h * .85), r * (1. - lz)), c = clamp(q, -core, core), d = q - c;
   float l = length(d); vec3 n = l > 1e-4 ? d / l : normalize(aPos * step(vec3(.999), abs(aPos)));
   vec3 p = c + n * vec3(r, min(r, h * .85), r) * step(1e-4, l); p.y += h;
+  // A waist where two cells of a body meet, so that a long one still reads as cells.
+  float wx = lx * smoothstep(.25, 1., abs(aPos.x)), wz = lz * smoothstep(.25, 1., abs(aPos.z)); p.y *= 1. - .17 * max(wx * wx, wz * wz); p.z *= 1. - .13 * wx * wx * (1. - lz); p.x *= 1. - .13 * wz * wz * (1. - lx);
+  n = normalize(n + vec3(sign(aPos.x) * wx, 0., sign(aPos.z) * wz) * .62);
   vec2 world = o.at.xz + p.xz; p.y += .022 * uMotion * (p.y / o.height) * sin(world.x * 2.6 + uTime * 2.1) * sin(world.y * 2.3 - uTime * 1.7);
   p *= o.size; vWorld = o.at + p; vNormal = n; vCenter = o.at + vec3(0., o.height * .52 * o.size, 0.);
   vTint = vec4(iC.rgb, iC.a); vExtra = vec4(o.flash, iD.w, o.size, iB.w); gl_Position = uView * vec4(vWorld, 1.);
@@ -251,11 +272,11 @@ in vec3 vWorld; in vec3 vNormal; in vec3 vCenter; in vec4 vTint; in vec4 vExtra;
 void main() {
   vec3 n = normalize(vNormal), toEye = normalize(uEye - vWorld), tint = vTint.rgb; int look = int(vTint.a + .5); bool armoured = (look & 1) == 1;
   float sun = shadowAt(vWorld, n) * clouds(vWorld.xz), up = clamp((vWorld.y - vCenter.y) * 2. + .5, 0., 1.);
-  vec3 deep = tint * tint * .95 + tint * .06, body = mix(mix(deep, tint, .35), tint * .86, up);
+  vec3 deep = tint * tint * .95 + tint * .06, rich = pow(tint, vec3(1.32)) * .80, body = mix(mix(deep, rich, .4), rich, up);
   vec3 ray = refract(-toEye, n, .78), gap = vCenter - vWorld; float along = max(0., dot(gap, ray)), miss = length(gap - ray * along), size = .155 * vExtra.z;
   float nucleus = (1. - smoothstep(size * .72, size, miss)) * smoothstep(0., .1, along), halo = 1. - smoothstep(size, size * 1.9, miss);
   if (look >= 8) { nucleus = 0.; halo = 0.; }
-  body = mix(body, tint * 1.05 + .03, halo * .4); body = mix(body, deep * .42, nucleus * .85);
+  body = mix(body, tint * .95 + .02, halo * .32); body = mix(body, deep * .42, nucleus * .85);
   body = mix(body, tint * .9, (1. - smoothstep(0., size * .3, length(gap - ray * along + vec3(.045, -.05, .045)))) * nucleus * .35);
   if (armoured) { float seam = smoothstep(.02, .05, abs(fract((n.x + n.z) * 1.5 + .5) - .5)); body = mix(tint * .55 + vec3(.10, .11, .13), tint * .2, 1. - seam); }
   vec3 c = lit(body, n, .55 + .45 * up, sun, armoured ? .1 : .5);
@@ -315,6 +336,40 @@ void main() { float t = progress(iB.x, iB.y); vec2 at = mix(iA.xy, iA.zw, glide(
   const CONTACT_FS = HEAD + `in vec2 vUv; layout(location=0) out vec4 color;
 void main() { float d = length(max(abs(vUv) - .35, 0.)) / .65; color = vec4(vec3(.01, .015, .03), .5 * pow(max(0., 1. - d), 2.)); }`;
 
+  /* What walkers leave in snow and sand, multiplied onto the ground: a cell slides
+     and presses a shallow groove, an animal sets its feet. iA = from x, z, to x, z;
+     iB = start, span, life, kind (0 cell, 1 rabbit, 2 deer, 3 wolf). */
+  const PRINT_VS = HEAD + MESH_IN + GROUND + CLOCK + `
+uniform mat4 uView; out vec2 vAt; out vec2 vGround; flat out vec4 vStep; flat out vec2 vWay;
+void main() {
+  float t = progress(iB.x, iB.y), old = (uTime - iB.x) / iB.z; vec2 way = iA.zw - iA.xy; float far = max(length(way), .001); way /= far;
+  vAt = vec2(aPos.x * (far * .5 + .34), aPos.z * .36); vWay = way; vStep = vec4(far * .5, mix(-far * .5, far * .5 + .4, glide(t)), 1. - smoothstep(.45, 1., old), iB.w);
+  vGround = (iA.xy + iA.zw) * .5 + way * vAt.x + vec2(-way.y, way.x) * vAt.y;
+  gl_Position = old >= 1. || old < 0. ? vec4(2., 2., 2., 1.) : uView * vec4(vGround.x, groundAt(vGround) + .025, vGround.y, 1.);
+}`;
+  const PRINT_FS = HEAD + `
+uniform sampler2D uNoise, uBiome; uniform vec2 uWorld; uniform vec3 uSun; in vec2 vAt; in vec2 vGround; flat in vec4 vStep; flat in vec2 vWay; layout(location=0) out vec4 color;
+/* Pressed 0..1 in x, and in yz how the wall leans there, along and across the way. */
+vec3 oval(vec2 at, vec2 size) { vec2 q = at / size; float d = length(q); return vec3(1. - smoothstep(.72, 1.05, d), q / max(d, .001) * smoothstep(.45, .9, d) * (1. - smoothstep(.95, 1.35, d))); }
+void main() {
+  vec2 p = vGround; vec4 n1 = texture(uNoise, p * .037), n2 = texture(uNoise, p * .19); vec2 warped = p + (vec2(n1.r + n2.g, n1.b + n2.r) - 1.) * 1.25;
+  vec4 biome = smoothstep(vec4(.42), vec4(.7), texture(uBiome, warped / uWorld)); vec3 mark;
+  if (vStep.w < .5) {
+    // Grooves of one walk share a round joint: the earlier fills it, the later leaves it out.
+    float r = .27 * (1. + (texture(uNoise, p * .9).r - .5) * .22), side = abs(vAt.y), within = 1. - smoothstep(-.02, .02, abs(vAt.x) - vStep.x);
+    mark.x = (1. - smoothstep(r * .72, r * 1.05, length(vec2(max(abs(vAt.x) - vStep.x, 0.), side)))) * smoothstep(r * .72, r * 1.05, length(vAt + vec2(vStep.x, 0.)));
+    mark.yz = vec2(0., sign(vAt.y) * smoothstep(r * .45, r * .9, side) * (1. - smoothstep(r * .95, r * 1.35, side)) * within);
+  } else {
+    bool hop = vStep.w < 1.5; float gap = hop ? .5 : .30, x = vAt.x + vStep.x, k = floor(x / gap), u = x - (k + .5) * gap; mark = vec3(0.);
+    if (abs(vAt.x) > vStep.x) discard;
+    if (hop) { mark = oval(vec2(u - .06, abs(vAt.y) - .055), vec2(.075, .032)); mark = max(mark, oval(vec2(u + .10, vAt.y - .02), vec2(.035, .028))); }
+    else { float side = mod(k, 2.) < .5 ? 1. : -1.; mark = oval(vec2(u, vAt.y - side * .075), vStep.w < 2.5 ? vec2(.042, .030) : vec2(.052, .044)); }
+  }
+  float power = max(biome.b, biome.g * .8) * (1. - biome.a) * vStep.z * step(vAt.x, vStep.y + .1); if (power * mark.x + power * abs(mark.y) + power * abs(mark.z) < .004) discard;
+  vec2 wall = vWay * mark.y + vec2(-vWay.y, vWay.x) * mark.z; float light = -dot(wall, normalize(uSun.xz));
+  color = vec4(mix(vec3(1.), mix(vec3(.74, .69, .64), vec3(.63, .72, .87), biome.b), mark.x * power * .8) * (1. + light * power * .34), 1.);
+}`;
+
   /* Particles fly on their own from where they were born. iA = position, birth;
      iB = velocity, life; iC = colour, size; iD = gravity, glow, home x, home z (0 = none). */
   const PARTICLE_VS = HEAD + MESH_IN + GROUND + CLOCK + `
@@ -354,6 +409,24 @@ void main() {
 void main() { float d = dot(vUv, vUv); color = vec4(vColor.rgb * vColor.a * (exp(-d * 5.) - .0067) , 0.); }`;
 
   const SCREEN_VS = HEAD + `out vec2 vUv; void main() { vec2 p = vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.); vUv = p * .5 + .5; gl_Position = vec4(p, 0., 1.); }`;
+  /* Darkness in corners and where things stand, from the depth image alone: ten
+     looks around each point, turned by a 4x4 pattern that COMPOSITE smooths out.
+     uLens = near, far, half width and half height of the picture at distance 1. */
+  const NOOK_FS = HEAD + `uniform sampler2D uDepth; uniform vec4 uLens; uniform vec2 uTexel; in vec2 vUv; layout(location=0) out vec4 color;
+float away(vec2 uv) { float z = texture(uDepth, uv).r * 2. - 1.; return 2. * uLens.x * uLens.y / (uLens.y + uLens.x - z * (uLens.y - uLens.x)); }
+// Always the middle of a depth pixel: this image is half as fine, so its own middles fall between two.
+vec3 spot(vec2 uv) { uv = (floor(uv / uTexel + .01) + .5) * uTexel; float d = away(uv); return vec3((uv * 2. - 1.) * uLens.zw * d, -d); }
+void main() {
+  color = vec4(1.); if (texture(uDepth, vUv).r > .99999) return; vec3 p = spot(vUv);
+  vec3 r = spot(vUv + vec2(uTexel.x, 0.)) - p, l = p - spot(vUv - vec2(uTexel.x, 0.)), u = spot(vUv + vec2(0., uTexel.y)) - p, d = p - spot(vUv - vec2(0., uTexel.y));
+  vec3 n = normalize(cross(abs(r.z) < abs(l.z) ? r : l, abs(u.z) < abs(d.z) ? u : d)); ivec2 q = ivec2(gl_FragCoord.xy) & 3; float turn_ = float(((q.x + q.y * 4) * 7) & 15) / 16. * 6.2832, dark = 0.;
+  vec2 reach = min(vec2(.62 / -p.z) / uLens.zw * .5, vec2(.09));
+  for (int k = 0; k < 10; k++) {
+    float a = turn_ + float(k) * 2.39996, s = sqrt((float(k) + .6) / 10.); vec3 v = spot(vUv + vec2(cos(a), sin(a)) * reach * s) - p; float far = dot(v, v);
+    dark += max(0., dot(v, n) - .02) / (far + .012) * smoothstep(1., .3, far) * .36;
+  }
+  color = vec4(vec3(clamp(1. - dark / 10. * 1.9, 0., 1.)), 1.);
+}`;
   /* Bloom: halve with a wide filter (the first step keeps only bright light), then add back up. */
   const DOWN_FS = HEAD + `uniform sampler2D uImage; uniform vec2 uTexel; uniform float uKeep; in vec2 vUv; layout(location=0) out vec4 color;
 void main() { vec3 c = texture(uImage, vUv).rgb * 4.; for (int k = 0; k < 4; k++) c += texture(uImage, vUv + uTexel * vec2(k < 2 ? -1. : 1., (k & 1) == 0 ? -1. : 1.)).rgb; c /= 8.;
@@ -362,10 +435,20 @@ void main() { vec3 c = texture(uImage, vUv).rgb * 4.; for (int k = 0; k < 4; k++
 void main() { vec3 c = vec3(0.); for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) c += texture(uImage, vUv + uTexel * vec2(x, y)).rgb * float((2 - abs(x)) * (2 - abs(y))); color = vec4(c / 16., 1.); }`;
   /* Tone curve, a gentle grade, and the page's own background behind the land. */
   const COMPOSITE_FS = HEAD + `
-uniform sampler2D uImage, uBloom; uniform float uBloomAmount, uExposure, uLightPage; uniform vec3 uBack, uHaze; uniform vec2 uAspect; in vec2 vUv; layout(location=0) out vec4 color;
+uniform sampler2D uImage, uBloom, uNook; uniform float uBloomAmount, uExposure, uLightPage, uNooks; uniform vec2 uTexel; uniform vec3 uBack, uHaze; uniform vec2 uAspect; in vec2 vUv; layout(location=0) out vec4 color;
 vec3 curve(vec3 x) { return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
 void main() {
   vec4 scene = texture(uImage, vUv); vec3 bloom = texture(uBloom, vUv).rgb * uBloomAmount; float cover = clamp(scene.a, 0., 1.);
+  if (uNooks > 0.) {
+    // The nooks were sampled in a pattern that repeats every 4 pixels: a window of exactly that size removes it.
+    vec2 at = vUv / uTexel - 2., low = floor(at), f = at - low, a = (low + .5 + 1. / (2. - f)) * uTexel, b = (low + 2.5) * uTexel, c = (low + 3.5 + f / (1. + f)) * uTexel;
+    vec3 wx = vec3(2. - f.x, 1., 1. + f.x), wy = vec3(2. - f.y, 1., 1. + f.y);
+    vec3 rows = vec3(dot(wx, vec3(texture(uNook, a).r, texture(uNook, vec2(b.x, a.y)).r, texture(uNook, vec2(c.x, a.y)).r)),
+      dot(wx, vec3(texture(uNook, vec2(a.x, b.y)).r, texture(uNook, b).r, texture(uNook, vec2(c.x, b.y)).r)),
+      dot(wx, vec3(texture(uNook, vec2(a.x, c.y)).r, texture(uNook, vec2(b.x, c.y)).r, texture(uNook, c).r)));
+    float open = dot(rows, wy) / 16.;
+    scene.rgb *= mix(vec3(1.), mix(vec3(.16, .17, .25), vec3(1.), open), uNooks);
+  }
   vec3 c = curve((scene.rgb + bloom) * uExposure); float g = dot(c, vec3(.3, .59, .11)); c = mix(vec3(g), c, 1.06); c *= mix(vec3(.955, .985, 1.06), vec3(1.025, 1.005, .965), smoothstep(.05, .7, g)); c = pow(clamp(c, 0., 1.), vec3(1. / 2.2));
   vec2 d = (vUv - vec2(.5, .47)) * uAspect; vec3 back = mix(uHaze, uBack, smoothstep(.05, .85, length(d)));
   back += uLightPage > .5 ? vec3(0.) : pow(clamp(bloom * .6, 0., 1.), vec3(1. / 2.2)) * .5; c *= 1. - .16 * smoothstep(.45, 1.05, length(d)) * (1. - uLightPage);
@@ -375,7 +458,7 @@ void main() {
   V.GL.SHADERS = {
     ground: [GROUND_VS, GROUND_FS], cloud: [CLOUD_VS, CLOUD_FS], blade: [BLADE_VS, BLADE_FS], cliff: [CLIFF_VS, CLIFF_FS], prop: [PROP_VS, PROP_FS], cell: [CELL_VS, CELL_FS], ghost: [CELL_VS, GHOST_FS],
     rider: [RIDER_VS, PROP_FS], animal: [ANIMAL_VS, PROP_FS], propShadow: [PROP_VS, SHADOW_FS], cellShadow: [CELL_VS, SHADOW_FS], animalShadow: [ANIMAL_VS, SHADOW_FS],
-    contact: [CONTACT_VS, CONTACT_FS], particle: [PARTICLE_VS, PARTICLE_FS], ring: [RING_VS, RING_FS], air: [AIR_VS, AIR_FS],
-    down: [SCREEN_VS, DOWN_FS], up: [SCREEN_VS, UP_FS], composite: [SCREEN_VS, COMPOSITE_FS],
+    contact: [CONTACT_VS, CONTACT_FS], print: [PRINT_VS, PRINT_FS], particle: [PARTICLE_VS, PARTICLE_FS], ring: [RING_VS, RING_FS], air: [AIR_VS, AIR_FS],
+    islet: [ISLET_VS, PROP_FS], nook: [SCREEN_VS, NOOK_FS], down: [SCREEN_VS, DOWN_FS], up: [SCREEN_VS, UP_FS], composite: [SCREEN_VS, COMPOSITE_FS],
   };
 })(typeof window === 'undefined' ? globalThis : window);

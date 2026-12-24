@@ -62,6 +62,18 @@ assert.deepStrictEqual(terrain.update(first), {land: true, shade: true, layers: 
 assert(terrain.heights.every(Number.isFinite));
 assert(Math.abs(terrain.heightAt(5, 7) - terrain.heights[7 * (W + 1) + 5]) < 1e-6);
 assert.deepStrictEqual(terrain.update(world()), {land: false, shade: false, layers: true}, 'equal tiles are no change');
+// Whoever stands on a tile treads it down; it recovers, in snow more slowly.
+const trodden = new G.Terrain(W, H), walked = [at(3, 3), at(40, 3)];      // grass and tundra
+trodden.update(world(d => { cell(d, 3, 3, 1, 7); cell(d, 40, 3, 1, 8); }), 0);
+assert(walked.every(i => trodden.trail[i] > 150) && trodden.trail[at(20, 20)] === 0);
+trodden.update(world(), 30);
+assert(trodden.trail[walked[0]] < trodden.trail[walked[1]] && trodden.trail[walked[1]] > 60);
+trodden.update(world(), 400);
+assert(walked.every(i => trodden.trail[i] === 0), 'nothing stays for ever');
+// Gentle enough to stand on, and no higher than the camera expects.
+let steepest = 0;
+for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) steepest = Math.max(steepest, Math.abs(terrain.heights[y * (W + 1) + x + 1] - terrain.heights[y * (W + 1) + x]));
+assert(steepest < .6 && terrain.middle > 0 && terrain.middle < 5, 'slope ' + steepest);
 const props = new G.Props(W, H);
 props.update(first, 0, false);
 for (const change of [d => { d.food[at(3, 3)] = 90; }, d => { d.blocks[at(20, 20)] = 1; }, d => { cell(d, 30, 30, 1, 9); }, d => { d.materials[at(40, 2)] = 1; }]) {
@@ -107,6 +119,11 @@ assert.strictEqual(scene.cells.count, 1, 'nothing is drawn where nobody has look
 assert.strictEqual(scene.poses.get(at(5, 5)).kind, REST);
 scene = play(d => { d.fauna[at(8, 8)] = 1; }, d => { d.fauna[at(9, 8)] = 1; });
 assert.deepStrictEqual(Array.from(scene.animals[1].data.slice(0, 4)), [8.5, 8.5, 9.5, 8.5], 'an animal walks to its new tile');
+// Tracks: in sand and snow, one per step, of the right kind; grass keeps none.
+const tracks = (a, b) => { const s = play(a, b).prints, out = []; for (let k = 0; k < s.next; k++) out.push([...s.data.slice(k * 16, k * 16 + 4), s.data[k * 16 + 7]]); return out; };
+assert.deepStrictEqual(tracks(d => cell(d, 40, 5, 1, 7), d => cell(d, 41, 5, 1, 7)), [[40.5, 5.5, 41.5, 5.5, 0]], 'a cell slides through snow');
+assert.deepStrictEqual(tracks(d => { d.fauna[at(28, 8)] = 3; }, d => { d.fauna[at(29, 8)] = 3; }), [[28.5, 8.5, 29.5, 8.5, 3]], 'a wolf walks over sand');
+assert.deepStrictEqual(tracks(d => cell(d, 5, 5, 1, 7), d => cell(d, 6, 5, 1, 7)), []);
 const still = new G.Scene(W, H);
 still.update(world(d => cell(d, 5, 5, 1, 7)), [], 0, false, orange); still.update(world(d => cell(d, 6, 5, 1, 7)), [], 1, false, orange);
 assert.strictEqual(still.poses.get(at(6, 5)).kind, REST, 'no movement when effects are off');
@@ -129,6 +146,7 @@ field.first.forEach((first, k) => { const from = first * G.TUFT, to = (first + f
 assert.strictEqual(G.meadow(low, W, H, 12).side, 12);
 assert.strictEqual(G.meadow(low, W, H, 0), null, 'the cheapest qualities have no blades');
 assert(G.QUALITY.every((q, k) => !k || (q.grass <= G.QUALITY[k - 1].grass && q.pixels <= G.QUALITY[k - 1].pixels)));
+assert(!G.QUALITY[G.QUALITY.length - 1].nooks, 'the cheapest quality has no extra passes');
 
 // -- in the page -------------------------------------------------------------------
 function open(options = {}) {
@@ -157,6 +175,14 @@ view.wheel({clientX: 560, clientY: 240, deltaY: -240, deltaMode: 0});
 const now = view.screenToWorld(.7, .4);
 assert.strictEqual(view.zoom, 2);
 assert(Math.hypot(now.x - under.x, now.y - under.y) < .05);
+// So does dragging, uphill and downhill.
+for (const [fx, fy, tx, ty] of [[.5, .5, .62, .58], [.3, .6, .55, .35], [.7, .4, .4, .6]]) {
+  view.centerX = W / 2; view.centerY = H / 2; view.setZoom(4); view.render();
+  const held = view.screenToWorld(fx, fy), hand = view.canvas.handlers, spot = (x, y) => ({button: 0, clientX: 800 * x, clientY: 600 * y, pointerId: 1, preventDefault() {}});
+  hand.pointerdown(spot(fx, fy)); hand.pointermove(spot((fx + tx) / 2, (fy + ty) / 2)); hand.pointermove(spot(tx, ty)); hand.pointerup({});
+  const there = view.screenToWorld(tx, ty);
+  assert(Math.hypot(there.x - held.x, there.y - held.y) < .05, 'dragged land slips by ' + Math.hypot(there.x - held.x, there.y - held.y));
+}
 // Turning, and back to the usual side with reset.
 view.canvas.handlers.pointerdown({button: 0, shiftKey: true, clientX: 0, clientY: 0, pointerId: 1, preventDefault() {}});
 view.canvas.handlers.pointermove({clientX: 100, clientY: 0});
