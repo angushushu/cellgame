@@ -137,6 +137,7 @@ class Cell:
         self.last_result = last_result  # outcome of this cell's previous action, e.g. "blocked"
         self._percept_rows = percepts
         self._percept_cache = None
+        self._surrounding = None
         self.food_here = float(env[1])
         self.bonds = int(env[11]) if len(env) > 11 else 0
         self.neighbors = neighbors
@@ -145,21 +146,21 @@ class Cell:
         self.tick = tick
         self._entity_positions = {(self.x, self.y)}
 
+    def _percepts_by_offset(self):
+        """(dx, dy) -> Percept, decoded once per cell and tick; {} without percepts."""
+        if self._percept_cache is None:
+            rows = self._percept_rows if self._percept_rows is not None else ()
+            self._percept_cache = {(int(r["dx"]), int(r["dy"])): _percept(
+                r, self._layers.get((self.x + int(r["dx"]), self.y + int(r["dy"])))) for r in rows}
+        return self._percept_cache
+
     def percepts(self):
         """Perceived in-bounds tiles (observation v2); [] in legacy worlds."""
-        if self._percept_rows is None:
-            return []
-        if self._percept_cache is None:
-            self._percept_cache = {(int(r["dx"]), int(r["dy"])): _percept(
-                r, self._layers.get((self.x + int(r["dx"]), self.y + int(r["dy"])))) for r in self._percept_rows}
-        return [p for p in self._percept_cache.values() if p.in_bounds]
+        return [p for p in self._percepts_by_offset().values() if p.in_bounds]
 
     def sense(self, dx, dy):
         """The Percept at an offset, or None if that tile was not perceived."""
-        self.percepts()
-        if self._percept_cache is None:
-            return None
-        return self._percept_cache.get((dx, dy))
+        return self._percepts_by_offset().get((dx, dy))
 
     @property
     def material_here(self):
@@ -179,6 +180,12 @@ class Cell:
         return _MEMORY.setdefault(self.id, {})
 
     def surrounding(self):
+        """The eight Neighbors; a new list each time, computed once per tick."""
+        if self._surrounding is None:
+            self._surrounding = self._look_around()
+        return list(self._surrounding)
+
+    def _look_around(self):
         result = []
         for dy in (-1, 0, 1):
             for dx in (-1, 0, 1):
