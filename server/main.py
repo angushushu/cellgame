@@ -282,6 +282,21 @@ def main():
     run_server(settings, manifest, world_parameters)
 
 
+async def run_until_signal(server):
+    """Run the game until Ctrl+C or a stop request, then close it in order.
+
+    The handler only leaves the loop a message. Raising SystemExit in it, at
+    whatever point the loop is, can drop a callback that a task waits for, and
+    then the server never ends and keeps its ports.
+    """
+    loop, game = asyncio.get_running_loop(), asyncio.ensure_future(server.run())
+    for number in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(number, lambda *_: loop.call_soon_threadsafe(game.cancel))
+    await asyncio.wait([game])
+    if not game.cancelled():
+        game.result()      # it failed by itself, e.g. the port is taken
+
+
 def run_server(settings, manifest, world_parameters):
     rules_path = world_rules_path(settings)
     # "fork" does not exist on Windows; "spawn" works on both.
@@ -329,13 +344,8 @@ def run_server(settings, manifest, world_parameters):
                             "game_mode": settings["game_mode"], "natives": settings["natives"],
                         }, manifest=manifest)
 
-    def shutdown(*_):
-        sys.exit(0)
-
-    signal.signal(signal.SIGINT, shutdown)
-    signal.signal(signal.SIGTERM, shutdown)
     try:
-        asyncio.run(server.run())
+        asyncio.run(run_until_signal(server))
     finally:
         cmd_queue.put(("shutdown",))
         sim.join(timeout=2)
