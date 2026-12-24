@@ -2,7 +2,9 @@
 
 # Browser map renderer scripts served by both web pages: URL path -> file in shared/.
 RENDERER_SCRIPTS = {"/world-view.js": "world_view.js", "/world-view-models.js": "world_view_models.js",
-                    "/world-view-25d.js": "world_view_25d.js"}
+                    "/world-view-25d.js": "world_view_25d.js", "/gl-meshes.js": "gl_meshes.js",
+                    "/gl-shaders.js": "gl_shaders.js", "/gl-terrain.js": "gl_terrain.js", "/gl-scene.js": "gl_scene.js",
+                    "/gl-renderer.js": "gl_renderer.js", "/world-view-3d.js": "world_view_3d.js"}
 
 # Every shared web asset served by both web pages: URL path -> (file in shared/, content type).
 WEB_ASSETS = {path: (name, "text/javascript; charset=utf-8") for path, name in RENDERER_SCRIPTS.items()}

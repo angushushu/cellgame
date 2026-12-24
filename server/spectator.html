@@ -45,7 +45,7 @@
       <button class="btn small" type="button" onclick="mapView.reset()">重置视图</button><span class="sep"></span>
       <button class="btn small" id="effectsBtn" type="button" aria-pressed="true" onclick="toggleEffects()" title="开启或关闭呼吸与事件动画">动画：开</button>
       <button class="btn small" id="viewModeBtn" type="button" aria-pressed="false" title="在俯视 2D 和等距 2.5D 视角之间切换">视角：2D</button>
-      <span class="hint">滚轮缩放 · 拖动平移 · 悬停查看个体</span>
+      <span class="hint">滚轮缩放 · 拖动平移 · Shift+拖动旋转 · 悬停查看个体</span>
     </div>
     <details class="legend" open><summary>图例</summary><div class="legend-grid">
       <span class="group">地形</span><span><i class="t-grass"></i>草地</span><span><i class="t-forest"></i>森林</span><span><i class="t-desert"></i>沙漠</span><span><i class="t-tundra"></i>冻原</span><span><i class="t-memory"></i>未探索</span>
@@ -136,19 +136,25 @@ def on_epoch(summary, tick):
 <script src="/world-view.js"></script>
 <script src="/world-view-models.js"></script>
 <script src="/world-view-25d.js"></script>
+<script src="/gl-meshes.js"></script>
+<script src="/gl-shaders.js"></script>
+<script src="/gl-terrain.js"></script>
+<script src="/gl-scene.js"></script>
+<script src="/gl-renderer.js"></script>
+<script src="/world-view-3d.js"></script>
 <script>
 const $=id=>document.getElementById(id);let owner=new Int32Array(256*256),types=new Int16Array(256*256),species=new Int16Array(256*256),energy=new Int16Array(256*256),food=new Float32Array(256*256),bonds=new Uint8Array(256*256),biomes=null,materials=null,blocks=null,fauna=null,organisms=null,adminMap=false,width=256,height=256,tick=0,players={},socket=null,connected=false,gamePort=8765,settingsInitialized=false,hasWorld=false,chatMessages=[];
 const overlay=new CellMapOverlay.MapOverlay({frame:document.querySelector('.observatory .map-frame'),colorFor:CellWorldView.defaultColor});
 const mapView = new CellWorldView.WorldView($('world'), $('zoomLabel'));
 CellWorldView.attachOrganismTooltip(mapView, document.getElementById('organismTooltip'));
-CellWorldView.attachViewModeButton(mapView, document.getElementById('viewModeBtn'));
+CellWorldView.attachViewModeButton(mapView, document.getElementById('viewModeBtn'), '2.5d');
 function syncEffectsButton(){const button=document.getElementById('effectsBtn');button.textContent='动画：'+(mapView.effectsEnabled?'开':'关');button.setAttribute('aria-pressed',String(mapView.effectsEnabled))}
 function toggleEffects(){mapView.setEffectsEnabled(!mapView.effectsEnabled);syncEffectsButton()}
 syncEffectsButton();
 function b64ToArray(obj){const bin=atob(obj.data),buf=new ArrayBuffer(bin.length),bytes=new Uint8Array(buf);for(let i=0;i<bin.length;i++)bytes[i]=bin.charCodeAt(i);const map={int32:Int32Array,int16:Int16Array,uint32:Uint32Array,uint8:Uint8Array,float32:Float32Array};if(!map[obj.dtype])throw new Error('不支持的数据类型');return new map[obj.dtype](buf)}
-function draw(events){if(!hasWorld)return;const colors={};for(const [id,profile] of Object.entries(players))colors[id]=profile.color;mapView.update({width,height,owners:owner,types,bonds,food,biomes,materials,blocks,fauna,organisms,colors},events);let total=0;for(const id of owner)if(id)total++;$('tick').textContent=tick;$('total').textContent=total;$('worldEmpty').hidden=true}
+function draw(events){if(!hasWorld)return;const colors={};for(const [id,profile] of Object.entries(players))colors[id]=profile.color;mapView.update({width,height,owners:owner,types,bonds,food,biomes,materials,blocks,fauna,organisms,energy,colors},events);let total=0;for(const id of owner)if(id)total++;$('tick').textContent=tick;$('total').textContent=total;$('worldEmpty').hidden=true}
 function applySnapshot(s){if(s.tick<tick)return;mapView.clearEffects();tick=s.tick;width=s.arrays.owner.shape[1];height=s.arrays.owner.shape[0];owner=b64ToArray(s.arrays.owner);types=b64ToArray(s.arrays.cell_type);species=b64ToArray(s.arrays.species);energy=b64ToArray(s.arrays.energy);if(s.arrays.env_food)food=b64ToArray(s.arrays.env_food);bonds=s.arrays.bonds?b64ToArray(s.arrays.bonds):new Uint8Array(width*height);biomes=s.arrays.env_biome?b64ToArray(s.arrays.env_biome):null;materials=s.arrays.env_material?b64ToArray(s.arrays.env_material):null;blocks=s.arrays.blocks?b64ToArray(s.arrays.blocks):null;fauna=s.arrays.fauna?b64ToArray(s.arrays.fauna):null;organisms=s.arrays.organism?b64ToArray(s.arrays.organism):null;hasWorld=true;draw()}
-function applyDelta(delta){if(delta.tick<tick)return;tick=delta.tick;if(delta.environment&&delta.environment.env_food)food=b64ToArray(delta.environment.env_food.__ndarray__||delta.environment.env_food);if(delta.environment&&delta.environment.blocks)blocks=b64ToArray(delta.environment.blocks.__ndarray__||delta.environment.blocks);if(delta.environment&&delta.environment.fauna)fauna=b64ToArray(delta.environment.fauna.__ndarray__||delta.environment.fauna);if(delta.environment&&delta.environment.bonds)bonds=b64ToArray(delta.environment.bonds.__ndarray__||delta.environment.bonds);if(delta.environment&&delta.environment.organism)organisms=b64ToArray(delta.environment.organism.__ndarray__||delta.environment.organism);const ch=b64ToArray(delta.changes.__ndarray__||delta.changes);for(let k=0;k<ch.length;k+=8){const i=ch[k+1]*width+ch[k],f=ch[k+7];if(f&1)owner[i]=ch[k+2];if(f&2)species[i]=ch[k+3];if(f&4)types[i]=ch[k+4];if(f&16)energy[i]=ch[k+6]}draw(delta.visual_events||[])}
+function applyDelta(delta){if(delta.tick<tick)return;tick=delta.tick;if(delta.environment&&delta.environment.env_food)food=b64ToArray(delta.environment.env_food.__ndarray__||delta.environment.env_food);if(delta.environment&&delta.environment.blocks)blocks=b64ToArray(delta.environment.blocks.__ndarray__||delta.environment.blocks);if(delta.environment&&delta.environment.fauna)fauna=b64ToArray(delta.environment.fauna.__ndarray__||delta.environment.fauna);if(delta.environment&&delta.environment.bonds)bonds=b64ToArray(delta.environment.bonds.__ndarray__||delta.environment.bonds);if(delta.environment&&delta.environment.organism)organisms=b64ToArray(delta.environment.organism.__ndarray__||delta.environment.organism);const ch=b64ToArray(delta.changes.__ndarray__||delta.changes);/* New arrays: the view compares them with the last ones. */owner=owner.slice();types=types.slice();energy=energy.slice();for(let k=0;k<ch.length;k+=8){const i=ch[k+1]*width+ch[k],f=ch[k+7];if(f&1)owner[i]=ch[k+2];if(f&2)species[i]=ch[k+3];if(f&4)types[i]=ch[k+4];if(f&16)energy[i]=ch[k+6]}draw(delta.visual_events||[])}
 function renderChat(messages){if(!Array.isArray(messages))return;const byId=new Map(chatMessages.map(m=>[m.id,m]));for(const m of messages){if(m&&Number.isInteger(m.id)&&typeof m.name==='string'&&typeof m.text==='string')byId.set(m.id,m)}chatMessages=Array.from(byId.values()).sort((a,b)=>a.id-b.id).slice(-100);overlay.setMessages(chatMessages)}
 let board=null,playerList=[];
 function renderBoard(next){board=next&&Array.isArray(next.entries)?next:null;overlay.setStandings(board,playerList,null)}

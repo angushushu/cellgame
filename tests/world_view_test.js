@@ -24,7 +24,7 @@ function canvas() {
 }
 global.document = {createElement() { return canvas(); }};
 require(path.join(__dirname, '..', 'shared', 'world_view.js'));
-const {WorldView, intArrayFromBase64} = global.CellWorldView;
+const {WorldView, readFrame} = global.CellWorldView;
 const label = {textContent: ''}, output = canvas(), view = new WorldView(output, label);
 const owners = new Int32Array(100), types = new Int16Array(100), food = new Float32Array(100);
 owners[44] = 1; owners[45] = 2; types[45] = 1; food[46] = 4;
@@ -51,8 +51,13 @@ output.handlers.pointermove({clientX: 4.5*512/10, clientY: 4.5*512/10});
 assert(hit && hit.x === 4 && hit.y === 4, 'hover should map to world cell');
 output.handlers.pointerleave();
 assert.strictEqual(hit, null);
-const bytes = Buffer.from([0x04,0x03,0x02,0x01,0xff,0xff,0xff,0xff]);
-assert.deepStrictEqual(Array.from(intArrayFromBase64(bytes.toString('base64'), 4)), [0x01020304, -1]);
+// A frame of /api/state: length, JSON, then the raw layers (client/state_frame.py writes it).
+const header = Buffer.from(JSON.stringify({world_w: 2, world_h: 1, tick: 7, layers: {owner: [0, 'int32'], type: [8, 'int16'], food: [12, 'uint8']}}));
+const padded = Buffer.concat([header, Buffer.alloc((4 - header.length % 4) % 4, ' ')]), size = Buffer.alloc(4); size.writeUInt32LE(padded.length);
+const frame = Uint8Array.from(Buffer.concat([size, padded, Buffer.from([4,3,2,1, 255,255,255,255, 1,0,254,255, 9,8,32,32])]));
+const read = readFrame(frame.buffer);
+assert.strictEqual(read.tick, 7);
+assert.deepStrictEqual(Object.values(read.layers).map(a => Array.from(a)), [[0x01020304, -1], [1, -2], [9, 8]]);
 // A wide viewport expands the visible world horizontally without stretching tiles.
 const wideCanvas = canvas();
 wideCanvas.getBoundingClientRect = () => ({left:0,top:0,width:800,height:400});

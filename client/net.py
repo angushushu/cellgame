@@ -8,6 +8,7 @@ server through a thread-safe ClientState.
 import asyncio
 import base64
 import threading
+import time
 
 import numpy as np
 
@@ -71,6 +72,9 @@ class ClientState:
 
     def __init__(self):
         self.lock = threading.Lock()
+        self.map_changed = threading.Condition(self.lock)
+        # Counts the versions of the map; starts high, so a restarted client never repeats one.
+        self.map_version = int(time.time()) * 1000
         self.connected = False
         self.connecting = False
         self.connection_error = None
@@ -113,6 +117,16 @@ class ClientState:
         self.loop = None
         self.ws = None
         self._pending_submit = None  # (source, species_name) to send
+
+    def next_map(self):
+        """Wake everyone waiting for the map to change. Call with the lock held."""
+        self.map_version += 1
+        self.map_changed.notify_all()
+
+    def wait_for_map(self, version, seconds):
+        """Wait until the map is newer than a version, or for some seconds."""
+        with self.lock:
+            self.map_changed.wait_for(lambda: self.map_version != version, seconds)
 
     def add_log(self, text):
         with self.lock:
@@ -178,6 +192,7 @@ class GameClient:
                 with st.lock:
                     st.connected = False
                     st.ws = None
+                    st.next_map()
                     st.chat_available = False
                     if st.chat_pending:
                         st.chat_error = "连接已断开，消息未确认"
@@ -231,6 +246,7 @@ class GameClient:
                 st.world = WorldArrays.from_dict(
                     decoded, decoded["owner"].shape[1], decoded["owner"].shape[0])
                 st.tick = payload["tick"]
+                st.next_map()
         elif mtype == "sense_batch":
             local = payload.pop("local_observation", None)
             if local is not None:
@@ -256,6 +272,7 @@ class GameClient:
                         st.visual_seq += 1
                         st.visual_events.append({"seq": st.visual_seq, "events": events[:256]})
                         st.visual_events = st.visual_events[-8:]
+                    st.next_map()
         elif mtype == "leaderboard":
             board = read_leaderboard(payload)
             if board is not None:
@@ -373,6 +390,7 @@ class GameClient:
                 st.visual_events = st.visual_events[-8:]
             st.world = view
             st.tick = observation["tick"]
+            st.next_map()
         await self.on_sense(to_legacy_batch(expanded), expanded)
 
     async def on_sense(self, batch, observation=None):
