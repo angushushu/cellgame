@@ -8,7 +8,7 @@
   'use strict';
   const V = root.CellWorldView;
   if (!V || !V.GL || !V.GL.Scene) return;
-  const {CHUNK, PROP_FLOATS, SOLID, PLANTS, STRIDE, FLOATS, SHADERS, hash} = V.GL;
+  const {CHUNK, PROP_FLOATS, HARD, LEAFY, PLANTS, STRIDE, FLOATS, SHADERS, hash} = V.GL;
   /* From the finest to the cheapest; the view steps down when frames take too long.
      pixels limits the image, which is then stretched over the canvas; grass is
      the number of tufts along one side of the field around the camera, fur the
@@ -19,10 +19,10 @@
     {pixels: .55e6, samples: 0, shadow: 512, bloom: 0, air: 0, grass: 0},
   ];
   // Finer trees and rocks, finer animals and fur: only while no more tiles than this are on screen, however sharp it is.
-  const NATURE_VIEW = 3200, ANIMAL_VIEW = 1500, FUR_VIEW = 900;
-  const TUFT = .3, SHORT = .2, BLADES = 5;      // tiles between tufts of grass, and of the short grass below; blades in each
+  const NATURE_VIEW = 6000, ANIMAL_VIEW = 1500, FUR_VIEW = 900;
+  const TUFT = .3, SHORT = .2, BLADES = 5, PATCH = 12;      // tiles between tufts of grass, and of the short grass below; blades in each; tufts along a patch
   const FULL_GRASS = .8;      // the grass gets shorter from here to the edge of its field, which has to lie outside the picture
-  const UNITS = {uHeight: 0, uShadow: 1, uNoise: 2, uBiome: 3, uLayers: 4, uShade: 5, uImage: 6, uBloom: 7, uTrail: 8, uDepth: 9, uNook: 10};
+  const UNITS = {uHeight: 0, uShadow: 1, uNoise: 2, uBiome: 3, uLayers: 4, uShade: 5, uImage: 6, uBloom: 7, uTrail: 8, uDepth: 9, uNook: 10, uLeaves: 11};
   /* Light per page theme; the sun stands behind the left shoulder of the land. */
   const LOOKS = {
     dark: {sun: [-.66, .86, .02], sunColor: [3.05, 2.5, 1.8], sky: [.40, .53, .80], bounce: [.27, .21, .15], unknown: [.030, .034, .044], exposure: .72, bloom: .05, back: [0, 0, 0], haze: [.070, .080, .105], air: [.105, .135, .20, .34], cloudLow: [.012, .020, .040], cloudHigh: [.155, .185, .265]},
@@ -38,7 +38,18 @@
      The short grass that fills the gaps comes in later, when tiles are larger. */
   function meadow(camera, width, height, most, gap = TUFT) {
     const grown = Math.max(0, Math.min(1, (camera.tile - 5.1 / gap) / 13)), [x, y, radius] = camera.footprint(width, height), side = Math.min(most, Math.ceil(2 * radius / FULL_GRASS / gap));
-    return grown && side ? {grown, side, x, y, first: [x, y].map(v => Math.floor(v / gap - side / 2))} : null;
+    return grown && side ? {grown, side, x, y, gap} : null;
+  }
+  /* The square patches of a field, PATCH tufts long, that can be seen and where grass
+     grows: the number of the first tuft of each, one pair after another. */
+  function patches({side, x, y, gap}, camera, terrain) {
+    const span = PATCH * gap, reach = side * gap / 2, out = [], ends = v => [Math.floor((v - reach) / span), Math.floor((v + reach) / span)], [[i0, i1], [j0, j1]] = [ends(x), ends(y)];
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const cx = (i + .5) * span, cy = (j + .5) * span, off = v => Math.max(0, Math.abs(v) - span / 2);
+      if (Math.hypot(off(cx - x), off(cy - y)) > reach || !terrain.turf(i * span, j * span, (i + 1) * span, (j + 1) * span)) continue;
+      if (camera.sees(cx, terrain.heightAt(cx, cy) + .2, cy, span * .75 + 1.5)) out.push(i * PATCH, j * PATCH);
+    }
+    return out;
   }
 
   class Renderer {
@@ -57,7 +68,7 @@
       for (const [name, job] of started) this.programs[name] = this.link(name, job);
       this.library = V.GL.library(); this.making = V.GL.refine(this.library.near); this.meshes = {};
       this.empty = gl.createVertexArray();
-      this.noise(); this.shadowMap(QUALITY[0].shadow); this.buildAir();
+      this.noise(); this.foliage({size: 1, data: new Uint8Array(4)}, 1); this.shadowMap(QUALITY[0].shadow); this.buildAir();
     }
     compile([vertex, fragment]) {
       const gl = this.gl, program = gl.createProgram(), shaders = [];
@@ -93,22 +104,24 @@
     }
 
     // -- textures and buffers ------------------------------------------------
-    texture(name, w, h, data, {internal, format, type, linear, repeat}) {
+    texture(name, w, h, data, {internal, format, type, linear, repeat, levels = repeat ? 9 : 1}) {
       const gl = this.gl;
       let t = this.textures[name];
       if (!t || t.w !== w || t.h !== h) {
         if (t) gl.deleteTexture(t.id);
         t = this.textures[name] = {id: gl.createTexture(), w, h};
         gl.activeTexture(gl.TEXTURE0 + UNITS[name]); gl.bindTexture(gl.TEXTURE_2D, t.id);
-        gl.texStorage2D(gl.TEXTURE_2D, repeat ? 9 : 1, internal, w, h);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, repeat ? gl.LINEAR_MIPMAP_LINEAR : linear ? gl.LINEAR : gl.NEAREST);
+        gl.texStorage2D(gl.TEXTURE_2D, levels, internal, w, h);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, levels > 1 ? gl.LINEAR_MIPMAP_LINEAR : linear ? gl.LINEAR : gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, linear ? gl.LINEAR : gl.NEAREST);
         for (const side of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, side, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE);
       } else { gl.activeTexture(gl.TEXTURE0 + UNITS[name]); gl.bindTexture(gl.TEXTURE_2D, t.id); }
       gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, format, type, data);
-      if (repeat) gl.generateMipmap(gl.TEXTURE_2D);
+      if (levels > 1) gl.generateMipmap(gl.TEXTURE_2D);
     }
+    /* The picture of leaves; a dot stands in for it until it is painted. */
+    foliage({size, data}, levels) { const gl = this.gl; this.texture('uLeaves', size, size, data, {internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, linear: true, levels}); }
     /* Four channels of seamless noise, stretched to the full range. */
     noise() {
       const gl = this.gl, N = 256, out = new Uint8Array(N * N * 4), field = new Float32Array(N * N);
@@ -131,7 +144,10 @@
     /* Go on making the finer models for a few milliseconds. */
     refine(ms) {
       const end = performance.now() + ms;
-      while (this.making && performance.now() < end) if (this.making.next().done) this.making = null;
+      while (this.making && performance.now() < end) {
+        if (this.making.next().done) this.making = null;
+        if (this.library.near.leaves && this.textures.uLeaves.w === 1) this.foliage(this.library.near.leaves, 5);
+      }
     }
     /* The name of a model with fewer ('~') or more ('^') faces, where there is one. */
     model(name, look) {
@@ -354,15 +370,15 @@
       this.stats.draws = 0; this.stats.triangles = 0;
       if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
       this.upload(); this.camera = camera; this.refine(motion ? 3 : 30);
-      const {runs, tiles} = this.visibleRuns(camera), close = tile > 15, wide = camera.width * camera.height / (tile * tile), detailed = tile > 7.5, matrix = this.sunMatrix(camera, sun);
+      const {runs, tiles} = this.visibleRuns(camera), close = tile > 15, wide = camera.width * camera.height / (tile * tile), detailed = tile > 7.5, fine = tile > 18 && wide < NATURE_VIEW && q.nooks ? '^' : '', matrix = this.sunMatrix(camera, sun);
       this.frame = {uView: matrix, uWorld: [s.width, s.height], uTime: time, uMotion: motion ? 1 : 0, uClock: motion ? time : 20, uWind: [.55, .35], uEye: camera.eye, uSun: sun, uSunColor: look.sunColor, uSkyColor: look.sky, uBounce: look.bounce,
         uShadowMatrix: matrix, uShadowTexel: 1 / this.shadow.size, uUnknown: look.unknown, uGrid: Math.max(0, Math.min(.07, (tile - 14) * .004)), uGlow: 1, uNear: Math.max(0, Math.min(1, (tile - 12) / 14)), uDeep: land.cliff.deep, uAir: look.air, uReach: camera.distance, uRelief: 1 + 1.9 * Math.max(0, Math.min(1, (14 - tile) / 7)), uGrow: detailed ? 0 : .09, uRider: 0};
-      for (const name of ['uHeight', 'uBiome', 'uLayers', 'uShade', 'uNoise', 'uTrail']) this.bind(name, this.textures[name].id);
+      for (const name of ['uHeight', 'uBiome', 'uLayers', 'uShade', 'uNoise', 'uTrail', 'uLeaves']) this.bind(name, this.textures[name].id);
       gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS); gl.depthMask(true); gl.enable(gl.CULL_FACE);
       // The sun's view.
       this.bind('uShadow', null); gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadow.target); gl.viewport(0, 0, this.shadow.size, this.shadow.size); gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
-      this.use('propShadow'); this.props(SOLID, runs, tile < 12 ? '~' : '');
+      this.use('propShadow'); this.props(HARD, runs, tile < 12 ? '~' : ''); this.props(LEAFY, runs, tile > 20 && fine || (tile < 12 ? '~' : ''));
       if (detailed) { this.living('cellShadow', false, false); this.wildlife('animalShadow', false); }
       gl.disable(gl.POLYGON_OFFSET_FILL);
       // The world.
@@ -372,7 +388,12 @@
       gl.drawArraysInstanced(gl.TRIANGLES, 0, patch.count, tiles.length / 4); this.stats.draws++; this.stats.triangles += patch.count / 3 * tiles.length / 4;
       this.surroundings(camera, look);
       if (detailed) { if (motion && s.prints.until > time) this.tracks(); this.contacts(); }
-      const fine = close && wide < NATURE_VIEW && q.nooks ? '^' : ''; this.use('prop'); this.props(SOLID, runs, detailed ? fine : '~');
+      this.use('prop');
+      this.props(HARD, runs, detailed ? close && fine : '~');
+      // Leaves close by are cut out of cards. Every sample of a pixel is covered or not, so that no order is needed.
+      if (fine) { gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.colorMask(true, true, true, false); }
+      this.props(LEAFY, runs, detailed ? fine : '~');
+      if (fine) { gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.colorMask(true, true, true, true); }
       if (tile > 5) { gl.disable(gl.CULL_FACE); this.props(PLANTS, runs, close ? fine : '~'); gl.enable(gl.CULL_FACE); }
       this.grass(camera, q.grass);
       this.ghosts(close); this.living('cell', close, detailed); this.wildlife('animal', tile > 18 && wide < ANIMAL_VIEW, tile > 45 && wide < FUR_VIEW && q.fur || 0); this.effects(time, motion, camera, q, close);
@@ -392,12 +413,18 @@
     }
     /* A field of blades over the grass in view; it grows in as the camera comes close. */
     grass(camera, most) {
-      const gl = this.gl; gl.disable(gl.CULL_FACE); gl.bindVertexArray(this.empty);
+      const gl = this.gl; gl.disable(gl.CULL_FACE);
+      // One corner for all the tufts of a patch: the attribute moves on after that many.
+      if (!this.turf) { this.turf = {vao: gl.createVertexArray(), buffer: gl.createBuffer()}; gl.bindVertexArray(this.turf.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.turf.buffer); gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(0, PATCH * PATCH); }
+      gl.bindVertexArray(this.turf.vao); gl.bindBuffer(gl.ARRAY_BUFFER, this.turf.buffer);
       for (const gap of [TUFT, SHORT]) {
         const field = meadow(camera, this.scene.width, this.scene.height, most, gap);
         if (!field) break;
-        const {side} = field; this.use('blade', {uField: [...field.first, side, gap], uLook: [field.grown * (gap === SHORT ? .75 : 1), field.x, field.y, 1 / (camera.tile * camera.distance)]});
-        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3 * BLADES, side * side); this.stats.draws++; this.stats.triangles += BLADES * side * side;
+        const corners = patches(field, camera, this.scene.terrain), count = corners.length / 2 * PATCH * PATCH;
+        if (!count) continue;
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(corners), gl.STREAM_DRAW);
+        this.use('blade', {uField: [PATCH, field.side * gap / 2, 0, gap], uLook: [field.grown * (gap === SHORT ? .75 : 1), field.x, field.y, 1 / (camera.tile * camera.distance)]});
+        gl.drawArraysInstanced(gl.TRIANGLES, 0, 3 * BLADES, count); this.stats.draws++; this.stats.triangles += BLADES * count;
       }
       gl.enable(gl.CULL_FACE);
     }
@@ -439,5 +466,5 @@
       screen(null, w, h);
     }
   }
-  Object.assign(V.GL, {Renderer, QUALITY, LOOKS, TUFT, SHORT, meadow});
+  Object.assign(V.GL, {Renderer, QUALITY, LOOKS, TUFT, SHORT, PATCH, meadow, patches});
 })(typeof window === 'undefined' ? globalThis : window);

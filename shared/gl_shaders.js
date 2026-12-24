@@ -176,14 +176,15 @@ void main() {
   /* Blades of grass around the camera, grown from the tile coordinates alone: no
      data is sent. uField = first cell x, z, cells per side, size of a cell;
      uLook = height, middle x, z of the field, width of a pixel at distance 1. */
-  const BLADE_VS = HEAD + GROUND + CLOCK + MEADOW + `
-uniform mat4 uView; uniform vec4 uField, uLook; uniform vec3 uEye; uniform vec2 uWind; uniform sampler2D uNoise, uBiome, uLayers, uTrail;
-centroid out vec3 vWorld; centroid out vec3 vColor; centroid out vec3 vNormal; centroid out float vTip;   // centroid: a blade can be thinner than a pixel
+  const BLADE_VS = HEAD + GROUND + CLOCK + MEADOW + LIGHT + `
+layout(location=0) in vec2 aPatch;      // the first tuft of a patch; uField = tufts along it, how far the field reaches, -, tiles between tufts
+uniform mat4 uView; uniform vec4 uField, uLook; uniform vec2 uWind; uniform sampler2D uBiome, uLayers, uTrail;
+flat out float vSun; centroid out vec3 vWorld; centroid out vec3 vColor; centroid out vec3 vNormal; centroid out float vTip;   // centroid: a blade can be thinner than a pixel
 void main() {
-  gl_Position = vec4(2., 2., 2., 1.); vWorld = vec3(0.); vColor = vec3(0.); vNormal = vec3(0., 1., 0.); vTip = 0.;
-  int side = int(uField.z), blade = gl_VertexID / 3, corner = gl_VertexID % 3; vec2 cell = uField.xy + vec2(gl_InstanceID % side, gl_InstanceID / side);
+  gl_Position = vec4(2., 2., 2., 1.); vWorld = vec3(0.); vColor = vec3(0.); vNormal = vec3(0., 1., 0.); vTip = 0.; vSun = 0.;
+  int side = int(uField.x), blade = gl_VertexID / 3, corner = gl_VertexID % 3, tuft = gl_InstanceID % (side * side); vec2 cell = aPatch + vec2(tuft % side, tuft / side);
   vec4 dice = fract(sin(vec4(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(113.5, 271.9)), dot(cell, vec2(246.1, 124.6)))) * 43758.5453);
-  vec2 at = (cell + dice.xy) * uField.w; float reach = uField.z * uField.w * .5, edge = 1. - smoothstep(.8, 1., distance(at, uLook.yz) / reach);
+  vec2 at = (cell + dice.xy) * uField.w; float reach = uField.y, edge = 1. - smoothstep(.8, 1., distance(at, uLook.yz) / reach);
   vec4 rough = uView * vec4(at.x, groundAt(at), at.y, 1.); if (max(abs(rough.x), abs(rough.y)) > rough.w * 1.1 + .5) return;      // well outside the picture
   if (edge <= 0. || any(lessThan(at, vec2(.1))) || any(greaterThan(at, uWorld - .1))) return;
   vec4 n1 = texture(uNoise, at * .037), n2 = texture(uNoise, at * .19); vec2 warped = at + (vec2(n1.r + n2.g, n1.b + n2.r) - 1.) * 1.25;
@@ -201,11 +202,12 @@ void main() {
   float e = .6; vNormal = normalize(vec3(foot.y - groundAt(root + vec2(e, 0.)), e, foot.y - groundAt(root + vec2(0., e))));
   vec3 base = meadow(n1.g * .6 + n2.r * .4, biome.r); base = mix(base, mix(vec3(.065, .19, .03), vec3(.13, .27, .045), n2.b), layer.r * .5) * mix(vec3(.80, .86, .90), vec3(1.12, 1.07, .98), smoothstep(.6, 5.2, foot.y));
   vColor = base * (vTip > .5 ? 1.30 + .50 * own.w : .62) * mix(vec3(1.), vec3(1.12, 1.03, .78), step(.8, own.x) * vTip); vWorld = p; gl_Position = uView * vec4(p, 1.);
+  vSun = shadowAt(foot + vec3(0., high * .6, 0.), vec3(0., 1., 0.)) * clouds(foot.xz);      // one look at the sun is enough for a blade
 }`;
   const BLADE_FS = HEAD + LIGHT + `
-centroid in vec3 vWorld; centroid in vec3 vColor; centroid in vec3 vNormal; centroid in float vTip; layout(location=0) out vec4 color;
+centroid in vec3 vWorld; centroid in vec3 vColor; centroid in vec3 vNormal; centroid in float vTip; flat in float vSun; layout(location=0) out vec4 color;
 void main() {
-  float sun = shadowAt(vWorld, vec3(0., 1., 0.)) * clouds(vWorld.xz); vec3 toEye = normalize(uEye - vWorld);
+  float sun = vSun; vec3 toEye = normalize(uEye - vWorld);
   vec3 c = lit(vColor, normalize(vNormal), .78 + .22 * vTip, sun, .15); c += vColor * uSunColor * pow(max(0., dot(-toEye, uSun)), 2.) * sun * vTip * .5;
   color = vec4(hazy(c, vWorld), 1.);
 }`;
@@ -213,13 +215,16 @@ void main() {
   /* Trees, rocks, plants. iA = x, z, yaw, width; iB = height, sway, fresh, snow;
      iC = colour, glow; iD = slide from dx, dz, start, size at the start. */
   const PROP_VS = HEAD + MESH_IN + GROUND + CLOCK + `
-uniform mat4 uView; uniform vec2 uWind; out vec3 vWorld; out vec3 vNormal; out vec3 vColor; out vec4 vExtra; out float vAo;
+uniform mat4 uView; uniform vec2 uWind; out vec3 vWorld; out vec3 vNormal; out vec3 vColor; out vec4 vExtra; out float vAo; out vec3 vLeaf;
 void main() {
+  // From 2 on the part is a corner of a card with a picture of leaves: where it lies in the sheet.
+  float code = aSurface.z - 2., loose = max(0., aSurface.z); vLeaf = vec3(0., 0., -1.);
+  if (code >= 0.) { vec2 uv = vec2(floor(mod(code, 25.) / 5.), mod(code, 5.)) * .25; float n = floor(code / 25.); vLeaf = vec3((vec2(mod(n, 2.), floor(n / 2.)) + uv) * .5, n); loose = n == 1. || n == 2. ? uv.x : .9; }
   float t = progress(iD.z, .55), size = mix(iD.w, 1., springy(t)); vec2 at = iA.xy + iD.xy * (1. - glide(t));
   vec3 p = vec3(aPos.x * iA.w, aPos.y * iB.x, aPos.z * iA.w) * size; mat2 r = turn(iA.z); p.xz = r * p.xz;
   float bend = iB.y * p.y * p.y, gust = sin(uTime * 1.7 + at.x * .35 + at.y * .22) * .6 + sin(uTime * 3.1 + at.x * .9 - at.y * .6) * .25 + .55;
   p.xz += uWind * bend * gust * uMotion;
-  p += aNormal * sin(uTime * 2.7 + dot(aPos, vec3(23., 17., 29.)) + at.x) * .013 * max(0., aSurface.z) * uMotion * (.6 + .5 * gust);      // leaves tremble
+  p += aNormal * sin(uTime * 2.7 + dot(aPos, vec3(23., 17., 29.)) + at.x) * .013 * loose * uMotion * (.6 + .5 * gust);      // leaves tremble
   vec2 q = at + p.xz; bool sand = aSurface.z < 0.; vWorld = vec3(q.x, groundAt(sand ? q : at) + p.y, q.y);
   vNormal = normalize(vec3(r * (aNormal.xz / iA.w), aNormal.y / iB.x).xzy);
   if (sand) vNormal = normalize(vNormal + vNormal.y * vec3(groundAt(q - vec2(.5, 0.)) - groundAt(q + vec2(.5, 0.)), 0., groundAt(q - vec2(0., .5)) - groundAt(q + vec2(0., .5))));      // it lies on the slope
@@ -227,9 +232,14 @@ void main() {
   vColor = aColor * mix(vec3(1.), iC.rgb, aSurface.x); vExtra = vec4(iB.z, iB.w, iC.a, sand ? -1. : iB.y); gl_Position = uView * vec4(vWorld, 1.);
 }`;
   const PROP_FS = HEAD + LIGHT + MEMORY + SAND + `
-in vec3 vWorld; in vec3 vNormal; in vec3 vColor; in vec4 vExtra; in float vAo; layout(location=0) out vec4 color;
+uniform sampler2D uLeaves; in vec3 vWorld; in vec3 vNormal; in vec3 vColor; in vec4 vExtra; in float vAo; in vec3 vLeaf; layout(location=0) out vec4 color;
 void main() {
-  vec3 n = normalize(vNormal), base = vColor * (.88 + .24 * texture(uNoise, vWorld.xz * .5 + vWorld.y * .3).r);
+  vec3 n = normalize(vNormal), base = vColor * (.88 + .24 * texture(uNoise, vWorld.xz * .5 + vWorld.y * .3).r); float cover = 1.;
+  if (vLeaf.z >= 0.) {      // a card: single leaves cut out of it, each with its own brightness and tilt
+    vec4 leaf = texture(uLeaves, vLeaf.xy); vec3 face = cross(dFdx(vWorld), dFdy(vWorld)); cover = clamp((leaf.r - .45) / max(fwidth(leaf.r), .02) + .5, 0., 1.);
+    cover *= smoothstep(.05, .22, abs(dot(face, uEye - vWorld)) / max(1e-9, length(face) * distance(uEye, vWorld))); if (cover < .004) discard;      // seen from its edge a card is only a line
+    base *= leaf.g * 1.24; n = normalize(n + (leaf.b - .5) * .9 * normalize(cross(n, vec3(.3, .2, .93))));
+  }
   if (vExtra.w < -.5) {      // sand, as on the ground around it
     vec2 p = vWorld.xz; vec4 n1 = texture(uNoise, p * .037), n2 = texture(uNoise, p * .19), n3 = texture(uNoise, p * .83), comb = combed(p, n1, n2, n3); comb *= smoothstep(.70, .90, n.y);      // where it slides down it stays smooth
     base = sandy(n1.g * .6 + n2.r * .4, comb) * (1. + (n3.r - .5) * .34); n = normalize(n + ruffled(comb) + vec3(n3.r - .5, 0., n3.g - .5) * .16);
@@ -242,15 +252,15 @@ void main() {
   vec3 c = lit(base, n, vAo, sun * mix(1., vAo, .5), vExtra.w > 0. ? .45 : .1);
   if (vExtra.w > 0.) c += base * uSunColor * pow(max(0., dot(-toEye, uSun)), 3.) * sun * .5;      // light through leaves
   c += pow(1. - max(0., dot(n, toEye)), 4.) * uSkyColor * .1 * vAo + base * vExtra.z;
-  color = vec4(hazy(remembered(c, vExtra.x), vWorld), 1.);
+  color = vec4(hazy(remembered(c, vExtra.x), vWorld), cover);
 }`;
 
   /* Crumbs of land around the big one. iA = x, y, z, size; iB = yaw, phase. */
   const ISLET_VS = HEAD + MESH_IN + CLOCK + `
-uniform mat4 uView; out vec3 vWorld; out vec3 vNormal; out vec3 vColor; out vec4 vExtra; out float vAo;
+uniform mat4 uView; out vec3 vWorld; out vec3 vNormal; out vec3 vColor; out vec4 vExtra; out float vAo; out vec3 vLeaf;
 void main() {
   mat2 r = turn(iB.x + sin(uTime * uMotion * .11 + iB.y) * .06); vec3 p = aPos * iA.w, n = aNormal; p.xz = r * p.xz; n.xz = r * n.xz;
-  vWorld = iA.xyz + p + vec3(0., sin(uTime * uMotion * .32 + iB.y) * .16 * iA.w, 0.); vNormal = n; vColor = aColor; vAo = aSurface.y; vExtra = vec4(1., 0., 0., 0.); gl_Position = uView * vec4(vWorld, 1.);
+  vWorld = iA.xyz + p + vec3(0., sin(uTime * uMotion * .32 + iB.y) * .16 * iA.w, 0.); vNormal = n; vColor = aColor; vAo = aSurface.y; vExtra = vec4(1., 0., 0., 0.); vLeaf = vec3(0., 0., -1.); gl_Position = uView * vec4(vWorld, 1.);
 }`;
 
   /* Cells. iA = from x, from z, to x, to z; iB = start, span, kind, fullness;
@@ -345,7 +355,7 @@ uniform vec3 uEye;
 void main() { float edge = 1. - max(0., dot(normalize(vNormal), normalize(uEye - vWorld))); color = vec4(vTint.rgb * .95 + .03, mix(.34, .62, smoothstep(.62, .78, edge)) * vExtra.y); }`;
   /* Horns and eyes ride on a cell: same instance, same motion, other mesh. */
   const RIDER_VS = HEAD + MESH_IN + GROUND + CLOCK + CELL_MOTION + `
-uniform mat4 uView; uniform float uRider; out vec3 vWorld; out vec3 vNormal; out vec3 vColor; out vec4 vExtra; out float vAo;
+uniform mat4 uView; uniform float uRider; out vec3 vWorld; out vec3 vNormal; out vec3 vColor; out vec4 vExtra; out float vAo; out vec3 vLeaf;
 void main() {
   Pose o = poseOf(iA, iB, iD); int look = int(iC.a + .5); vec3 p = aPos, n = aNormal; bool shown = (look & int(uRider)) != 0;
   if (uRider > 3.) {
@@ -357,7 +367,7 @@ void main() {
     mat2 r = turn(iD.z); p *= 1.32; p += vec3(.318 * o.wide, o.height * .60, 0.); p.xz = r * p.xz; n.xz = r * n.xz;
   } else p.y += o.height * .9;
   p.xz += sway(o, p.y / o.height); p *= o.size * (shown ? 1. : 0.); p.y += lie(o, p.xz); vWorld = o.at + p; vNormal = n; vColor = aColor * mix(uRider > 3. ? vec3(1.) : vec3(.62, .64, .7), iC.rgb, aSurface.x); vAo = 1.;
-  vExtra = vec4(iD.w, 0., 0., 0.); gl_Position = shown ? uView * vec4(vWorld, 1.) : vec4(2., 2., 2., 1.);
+  vExtra = vec4(iD.w, 0., 0., 0.); vLeaf = vec3(0., 0., -1.); gl_Position = shown ? uView * vec4(vWorld, 1.) : vec4(2., 2., 2., 1.);
 }`;
 
   /* Animals. iA = from x, z, to x, z; iB = start, span, no pause since the last step, phase;
@@ -475,6 +485,7 @@ void main() {
 }`;
 
   const SHADOW_FS = HEAD + `void main() {}`;
+  const LEAF_SHADOW_FS = HEAD + `uniform sampler2D uLeaves; in vec3 vLeaf; void main() { if (vLeaf.z >= 0. && texture(uLeaves, vLeaf.xy).r < .5) discard; }`;
   /* Soft darkness where things touch the ground: iA..iD as for a cell or an animal. */
   const CONTACT_VS = HEAD + MESH_IN + GROUND + CLOCK + `
 uniform mat4 uView; uniform float uSpread; out vec2 vUv; out vec3 vTint;
@@ -607,7 +618,7 @@ void main() {
 
   V.GL.SHADERS = {
     ground: [GROUND_VS, GROUND_FS], cloud: [CLOUD_VS, CLOUD_FS], blade: [BLADE_VS, BLADE_FS], cliff: [CLIFF_VS, CLIFF_FS], prop: [PROP_VS, PROP_FS], cell: [CELL_VS, CELL_FS], ghost: [CELL_VS, GHOST_FS],
-    rider: [RIDER_VS, PROP_FS], animal: [ANIMAL_VS, ANIMAL_FS], propShadow: [PROP_VS, SHADOW_FS], cellShadow: [CELL_VS, SHADOW_FS], animalShadow: [ANIMAL_VS, SHADOW_FS],
+    rider: [RIDER_VS, PROP_FS], animal: [ANIMAL_VS, ANIMAL_FS], propShadow: [PROP_VS, LEAF_SHADOW_FS], cellShadow: [CELL_VS, SHADOW_FS], animalShadow: [ANIMAL_VS, SHADOW_FS],
     contact: [CONTACT_VS, CONTACT_FS], print: [PRINT_VS, PRINT_FS], particle: [PARTICLE_VS, PARTICLE_FS], ring: [RING_VS, RING_FS], air: [AIR_VS, AIR_FS],
     islet: [ISLET_VS, PROP_FS], nook: [SCREEN_VS, NOOK_FS], down: [SCREEN_VS, DOWN_FS], up: [SCREEN_VS, UP_FS], composite: [SCREEN_VS, COMPOSITE_FS],
   };
