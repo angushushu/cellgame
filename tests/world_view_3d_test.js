@@ -54,6 +54,13 @@ const parts = mesh => new Set(Array.from({length: mesh.count}, (_, i) => mesh.ve
 assert.deepStrictEqual([...parts(library.eyes[0])].sort(), [0, 1]);
 assert([...library.dune, ...library.far.dune].every(mesh => [...parts(mesh)].join() === '-1') && [...parts(library.rock[0])].join() === '0');
 
+// A dune rises slowly on the wind's side and falls steeply behind its crest.
+for (const mesh of library.dune) {
+  const middle = Array.from({length: mesh.count}, (_, i) => Array.from(mesh.vertices.subarray(i * G.STRIDE, i * G.STRIDE + 3))).filter(p => Math.abs(p[2]) < .01);
+  const top = middle.reduce((a, b) => (b[1] > a[1] ? b : a)), way = side => Math.max(...middle.map(p => side * (p[0] - top[0])));
+  assert(top[1] > .4 && way(-1) > 1.5 * way(1), `dune ${way(-1)} up, ${way(1)} down`);
+}
+
 // -- clay: closed skins of the right size, bones that share a joint --------------
 const count = mesh => mesh.count / 3;
 function openEdges(mesh) {
