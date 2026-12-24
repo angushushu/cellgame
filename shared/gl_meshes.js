@@ -273,9 +273,9 @@
   /* Animals face +x. pivots: the point each part turns around. */
   function animal(kind) {
     const m = new Mesh(), P = PART;
-    const coat = {1: linear([222, 206, 180]), 2: linear([184, 124, 78]), 3: linear([116, 122, 138])}[kind];
-    const pale = {1: linear([246, 238, 226]), 2: linear([236, 212, 180]), 3: linear([204, 208, 216])}[kind];
-    const dark = {1: linear([120, 96, 84]), 2: linear([86, 58, 42]), 3: linear([52, 54, 64])}[kind], ink = linear([24, 22, 26]);
+    const coat = {1: linear([222, 206, 180]), 2: linear([184, 124, 78]), 3: linear([134, 133, 138])}[kind];
+    const pale = {1: linear([246, 238, 226]), 2: linear([236, 212, 180]), 3: linear([216, 212, 206])}[kind];
+    const dark = {1: linear([120, 96, 84]), 2: linear([86, 58, 42]), 3: linear([70, 70, 80])}[kind], ink = linear([24, 22, 26]);
     const fur = (p, n) => (n[1] < -.35 ? pale : coat);
     const leg = (x, z, top, r, part, foot) => m.tube([[x, top, z, r * 1.5], [x + .01, top * .45, z, r * .85], [x + .02, 0, z, r * .8]].reverse(), 5,
       p => (p[1] < top * .3 ? foot : coat), {part, ao: .85});
@@ -294,12 +294,13 @@
       m.blob([-.265, .21, 0], [.055, .055, .055], pale, {part: P.tail, rough: .15, detail: 1});
       return {mesh: m.build(), pivots: [[0, 0, 0], [.1, .24, 0], [.09, .1, 0], [.09, .1, 0], [-.08, .12, 0], [-.08, .12, 0], [-.22, .2, 0], [.13, .34, 0]], hop: 1};
     }
-    const deer = kind === 2, hip = deer ? .46 : .34, length = deer ? .27 : .29;
-    m.blob([-.02, hip + .1, 0], [length, deer ? .14 : .13, .12], fur, {rough: .04, seed: 9, detail: 2, ao: p => .65 + .35 * Math.min(1, (p[1] - hip + .05) / .15)});
-    m.blob([.14, hip + .12, 0], [.13, .15, .12], fur, {rough: .05, seed: 10});
+    const deer = kind === 2, hip = deer ? .46 : .36, length = deer ? .27 : .28;
+    const wolf = (p, n) => (n[1] < -.3 ? pale : n[1] > .62 ? dark : coat);       // a dark saddle, a pale belly
+    m.blob([-.02, hip + .1, 0], [length, deer ? .14 : .13, .12], deer ? fur : wolf, {rough: .04, seed: 9, detail: 2, ao: p => .65 + .35 * Math.min(1, (p[1] - hip + .05) / .15)});
+    m.blob([.14, hip + .12, 0], [.13, .15, .12], deer ? fur : wolf, {rough: .05, seed: 10});
     pair(s => {
-      leg(.17, s * .075, hip + .06, .024, s > 0 ? P.frontRight : P.frontLeft, dark);
-      leg(-.2, s * .075, hip + .06, .027, s > 0 ? P.backRight : P.backLeft, dark);
+      leg(.17, s * .075, hip + .06, deer ? .024 : .031, s > 0 ? P.frontRight : P.frontLeft, deer ? dark : pale);
+      leg(-.2, s * .075, hip + .06, deer ? .027 : .034, s > 0 ? P.backRight : P.backLeft, deer ? dark : pale);
     });
     if (deer) {
       m.tube([[.2, hip + .1, 0, .07], [.27, hip + .28, 0, .05], [.29, hip + .36, 0, .045]], 6, coat, {part: P.head});
@@ -315,14 +316,17 @@
       m.blob([-.3, hip + .14, 0], [.03, .055, .03], pale, {part: P.tail, detail: 0});
       return {mesh: m.build(), pivots: [[0, 0, 0], [.2, hip + .12, 0], [.17, hip + .04, 0], [.17, hip + .04, 0], [-.2, hip + .04, 0], [-.2, hip + .04, 0], [-.28, hip + .17, 0], [.26, hip + .44, 0]], hop: 0};
     }
-    m.blob([.16, hip + .17, 0], [.13, .125, .125], fur, {rough: .1, seed: 12});
-    m.blob([.32, hip + .22, 0], [.105, .085, .085], coat, {part: P.head, rough: .04}).blob([.42, hip + .19, 0], [.075, .042, .045], pale, {part: P.head});
-    m.blob([.49, hip + .205, 0], [.02, .018, .022], ink, {part: P.head, detail: 0});
+    // Haunches, a thick ruff around the neck, a wedge of a head and a bushy tail.
+    pair(s => m.blob([-.2, hip + .07, s * .07], [.095, .13, .055], coat, {rough: .05, seed: 16}).blob([.16, hip + .08, s * .07], [.075, .12, .05], coat, {rough: .05, seed: 17}));
+    m.blob([.19, hip + .18, 0], [.135, .155, .135], (p, n) => (n[0] > .45 && n[1] < .3 ? pale : wolf(p, n)), {rough: .16, seed: 12});
+    m.blob([.33, hip + .25, 0], [.105, .088, .095], (p, n) => (n[1] > .5 ? dark : coat), {part: P.head, rough: .04});
+    m.blob([.35, hip + .215, 0], [.085, .055, .09], pale, {part: P.head, rough: .08, seed: 18}).blob([.435, hip + .215, 0], [.078, .04, .042], (p, n) => (n[1] > .4 ? coat : pale), {part: P.head});
+    m.blob([.507, hip + .23, 0], [.02, .018, .022], ink, {part: P.head, detail: 0});
     pair(s => {
-      m.blob([.385, hip + .25, s * .052], [.014, .014, .012], linear([250, 200, 90]), {part: P.head, detail: 1, smooth: true});
-      m.tube([[.28, hip + .27, s * .055, .035], [.27, hip + .39, s * .065, 0]], 4, coat, {part: P.ears});
+      m.blob([.402, hip + .272, s * .054], [.014, .014, .012], linear([250, 196, 80]), {part: P.head, detail: 1, smooth: true});
+      m.tube([[.29, hip + .30, s * .058, .042], [.275, hip + .44, s * .07, 0]], 4, dark, {part: P.ears}).tube([[.312, hip + .30, s * .058, .026], [.292, hip + .40, s * .066, 0]], 4, linear([206, 160, 150]), {part: P.ears});
     });
-    m.blob([-.38, hip + .06, 0], [.15, .05, .05], p => (p[0] < -.47 ? pale : coat), {part: P.tail, lean: .42, rough: .06, seed: 15});
+    m.blob([-.36, hip + .07, 0], [.12, .058, .058], (p, n) => (n[1] > .4 ? dark : coat), {part: P.tail, lean: .5, rough: .12, seed: 15}).blob([-.47, hip + .005, 0], [.1, .05, .05], p => (p[0] < -.51 ? dark : coat), {part: P.tail, lean: .7, rough: .14, seed: 19});
     return {mesh: m.build(), pivots: [[0, 0, 0], [.2, hip + .16, 0], [.17, hip + .04, 0], [.17, hip + .04, 0], [-.2, hip + .04, 0], [-.2, hip + .04, 0], [-.27, hip + .12, 0], [.28, hip + .28, 0]], hop: 0};
   }
 

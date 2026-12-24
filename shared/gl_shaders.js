@@ -45,6 +45,14 @@ float clouds(vec2 p) { float n = texture(uNoise, p * .0105 + uClock * vec2(.0021
 vec3 lit(vec3 albedo, vec3 n, float ao, float sun, float wrap) {
   float d = max(0., (dot(n, uSun) + wrap) / (1. + wrap)), up = n.y * .5 + .5;
   return albedo * (uSunColor * d * sun + mix(uBounce, uSkyColor, up) * ao);
+}
+uniform vec4 uAir; uniform float uReach;   // colour and strength of the haze, distance to the middle of the picture
+vec3 hazy(vec3 c, vec3 world) { return mix(c, uAir.rgb, uAir.a * smoothstep(.95, 2., distance(world, uEye) / uReach)); }`;
+  /* The colour of grass and forest floor, shared by the ground and the blades on it. */
+  const MEADOW = `
+vec3 meadow(float blotch, float forest) {
+  vec3 grass = mix(vec3(.105, .205, .045), vec3(.255, .315, .085), smoothstep(.26, .76, blotch));
+  return mix(grass, mix(vec3(.040, .100, .036), vec3(.092, .160, .050), smoothstep(.28, .72, blotch)), forest);
 }`;
   /* Land seen before but out of sight now: greyed and dimmed. */
   const MEMORY = `
@@ -58,34 +66,35 @@ void main() {
   vNormal = normalize(vec3(groundAt(p - vec2(e, 0)) - groundAt(p + vec2(e, 0)), 2. * e, groundAt(p - vec2(0, e)) - groundAt(p + vec2(0, e))));
   vWorld = vec3(p.x, h, p.y); gl_Position = uView * vec4(vWorld, 1.);
 }`;
-  const GROUND_FS = HEAD + LIGHT + MEMORY + `
-uniform vec2 uWorld; uniform sampler2D uBiome, uLayers, uShade; uniform float uGrid, uGlow, uNear; uniform vec3 uUnknown;
+  const GROUND_FS = HEAD + LIGHT + MEMORY + MEADOW + `
+uniform vec2 uWorld; uniform sampler2D uBiome, uLayers, uShade; uniform float uGrid, uGlow, uNear, uRelief; uniform vec3 uUnknown;
 in vec3 vWorld; in vec3 vNormal; layout(location=0) out vec4 color;
+/* How high the top layer lies: snow over turf over sand. */
+float lap(vec2 p) { vec4 b = smoothstep(vec4(.40), vec4(.60), texture(uBiome, p / uWorld)); return b.b + .45 * b.r - .55 * b.g - .8 * b.a; }
 void main() {
   vec2 p = vWorld.xz; vec4 n1 = texture(uNoise, p * .037), n2 = texture(uNoise, p * .19), n3 = texture(uNoise, p * .83);
   vec2 warped = p + (vec2(n1.r + n2.g, n1.b + n2.r) - 1.) * 1.25;
   vec4 biome = smoothstep(vec4(.3), vec4(.7), texture(uBiome, warped / uWorld));          // forest, desert, tundra, lava
   vec4 layer = texture(uLayers, (p + (n2.rg - .5) * .5) / uWorld);                           // plants, berries, thorns, seen
   float seen = texture(uLayers, (p + (n1.rg - .5) * .8) / uWorld).a, blotch = n1.g * .6 + n2.r * .4, grain = n3.r - .5;
-  vec3 grass = mix(vec3(.125, .235, .045), vec3(.27, .355, .07), smoothstep(.28, .74, blotch));
-  vec3 forest = mix(vec3(.045, .115, .035), vec3(.10, .175, .045), smoothstep(.28, .72, blotch));
   float ripple = sin((p.x * .8 + p.y * 1.5 + n1.r * 9. + n2.g * 1.6) * 3.1);
-  vec3 sand = mix(vec3(.52, .315, .135), vec3(.68, .455, .215), smoothstep(.25, .75, blotch)) * (1. + .075 * ripple);
-  vec3 snow = mix(vec3(.44, .54, .68), vec3(.72, .77, .83), smoothstep(.28, .62, blotch));
-  vec3 base = mix(mix(mix(grass, forest, biome.r), sand, biome.g), snow, biome.b);
+  vec3 sand = mix(vec3(.47, .300, .145), vec3(.64, .450, .235), smoothstep(.25, .75, blotch)) * (1. + .075 * ripple);
+  vec3 snow = mix(vec3(.40, .50, .65), vec3(.68, .735, .80), smoothstep(.24, .70, blotch));
+  vec3 base = mix(mix(meadow(blotch, biome.r), sand, biome.g), snow, biome.b);
   float green = (1. - biome.b) * (1. - .6 * biome.g);
-  // A darker seam where one kind of land laps over another.
-  vec4 raw = texture(uBiome, warped / uWorld); vec3 seam = smoothstep(vec3(.36), vec3(.49), raw.rgb) * (1. - smoothstep(vec3(.49), vec3(.60), raw.rgb)); base *= 1. - .30 * max(seam.r, max(seam.g, seam.b));
+  // Where one kind of land laps over another, its rim catches the sun or throws a shade.
+  vec2 sunward = normalize(uSun.xz) * .20; float here = lap(warped), rise = lap(warped + sunward) - here, fall = here - lap(warped - sunward);
   // Blades, leaf litter, pebbles: streaks and dots too small to be worth a model.
-  float blade = texture(uNoise, vec2((p.x - p.y) * 1.5, (p.x + p.y) * .42)).a - .5; base *= 1. + blade * .5 * green * (.35 + .65 * uNear);
+  float blade = texture(uNoise, vec2((p.x - p.y) * 1.5, (p.x + p.y) * .42)).a - .5; base *= 1. + blade * .42 * green * (.45 + .25 * uNear);
   vec2 spot = p * 2.4, id = floor(spot); vec4 dice = fract(sin(dot(id, vec2(127.1, 311.7)) + vec4(0., 1.7, 3.1, 5.3)) * 43758.5453); float dots = (1. - smoothstep(.05, .09, length(fract(spot) - .25 - dice.rg * .5))) * step(.8, dice.b) * uNear;
   vec3 dotted = mix(mix(mix(mix(vec3(.62, .60, .50), vec3(.70, .52, .10), step(.5, dice.a)), vec3(.20, .12, .045), biome.r), vec3(.36, .22, .11), biome.g), vec3(.62, .68, .78), biome.b); base = mix(base, dotted, dots * .75);
   base = mix(base, mix(vec3(.065, .19, .03), vec3(.13, .27, .045), n2.b), layer.r * .72 * green);
   base = mix(base, vec3(.20, .06, .09), layer.g * .25); base = mix(base, vec3(.12, .075, .17), smoothstep(.2, .8, layer.b) * .6);
   base *= 1. + grain * (.34 - .16 * biome.b);
-  vec3 n = normalize(vNormal + vec3(grain, 0., n3.g - .5) * .16 + vec3(ripple * .05 * biome.g, 0., ripple * .09 * biome.g));
+  vec3 n = normalize(vNormal * vec3(uRelief, 1., uRelief) + vec3(grain, 0., n3.g - .5) * .16 + vec3(ripple * .05 * biome.g, 0., ripple * .09 * biome.g));
   float shade = texture(uShade, p / uWorld).r, sun = shadowAt(vWorld, vNormal) * clouds(p);
   vec3 c = lit(base, n, shade, sun * mix(1., shade, .35), .15);
+  c *= 1. - .42 * clamp(rise, 0., 1.) * sun + .20 * clamp(-fall, 0., 1.) * sun;
   vec3 toEye = normalize(uEye - vWorld);
   float sparkle = pow(max(0., texture(uNoise, p * 2.3 + toEye.xz * .35).b - .72) * 3.6, 6.) * biome.b; c += sparkle * sun * uSunColor * .5;
   vec2 cell = abs(fract(p) - .5); float line = smoothstep(.47, .5, max(cell.x, cell.y)); c *= 1. - line * uGrid;
@@ -100,7 +109,7 @@ void main() {
   c = remembered(c, smoothstep(.55, .95, seen));
   float mist = texture(uNoise, p * .021 + uClock * vec2(.004, .002)).r * .6 + texture(uNoise, p * .06 - uClock * vec2(.003, .001)).b * .4;
   c = mix(uUnknown * (.75 + .6 * mist), c, smoothstep(.08, .42, seen));
-  color = vec4(c, 1.);
+  color = vec4(hazy(c, vWorld), 1.);
 }`;
 
   /* The torn underside of the land. */
@@ -121,7 +130,61 @@ void main() {
   vec3 base = mix(mix(top, soil, smoothstep(.22, .34, edge)), stone, smoothstep(1.3, 2., edge + (a.g - .5) * 1.6)); base *= .82 + .36 * b.b;
   vec3 n = normalize(vNormal + (b.rgb - .5) * .5);
   vec3 c = lit(base, n, 1. - .5 * smoothstep(0., uDeep, vDepth), 1., .3) * mix(1., .35, smoothstep(.4, uDeep, vDepth));
-  color = vec4(mix(uUnknown * .8, c, seen), 1. - smoothstep(uDeep * .55, uDeep * .98, vDepth + (a.b - .5) * 1.5));
+  color = vec4(hazy(mix(uUnknown * .8, c, seen), vWorld), 1. - smoothstep(uDeep * .55, uDeep * .98, vDepth + (a.b - .5) * 1.5));
+}`;
+
+  const CLOUD_VS = HEAD + `out vec2 vUv; void main() { vec2 p = vec2(gl_VertexID == 1 ? 3. : -1., gl_VertexID == 2 ? 3. : -1.); vUv = p * .5 + .5; gl_Position = vec4(p, 1., 1.); }`;
+  /* The sea of clouds the land floats on, drawn where nothing else is. */
+  const CLOUD_FS = HEAD + `
+uniform vec3 uEye, uSun, uForward, uRight, uUp, uCloudLow, uCloudHigh; uniform vec2 uWorld; uniform float uDeep, uClock; uniform sampler2D uNoise; in vec2 vUv; layout(location=0) out vec4 color;
+float puff(vec2 p) {
+  vec2 q = p + (texture(uNoise, p * .7 + uClock * .0011).rg - .5) * .10, drift = uClock * vec2(.0011, .0007);
+  return texture(uNoise, q * .34 + drift).r * .50 + texture(uNoise, q * .93 - drift).g * .30 + texture(uNoise, q * 2.6 + drift * 2.).b * .20;
+}
+void main() {
+  vec2 s = vUv * 2. - 1.; vec3 ray = normalize(uForward + uRight * s.x + uUp * s.y); float level = -uDeep * 1.15;
+  if (ray.y > -.02) { color = vec4(0.); return; }
+  vec2 at = uEye.xz + ray.xz * ((level - uEye.y) / ray.y); float size = max(uWorld.x, uWorld.y); vec2 p = at / size;
+  float n = puff(p), high = smoothstep(.40, .66, n), side = clamp((n - puff(p + normalize(uSun.xz) * .016)) * 6. + .5, 0., 1.);
+  // The land's own shadow on the clouds below.
+  vec2 under = abs(at + uSun.xz / uSun.y * uDeep * 1.6 - uWorld * .5) - uWorld * .5; float shade = smoothstep(size * .13, -size * .02, max(under.x, under.y));
+  vec2 away = max(abs(at - uWorld * .5) - uWorld * .5, 0.); float cover = (.45 + .55 * high) * (1. - smoothstep(.12, .72, length(away) / size));
+  color = vec4(mix(uCloudLow, uCloudHigh, high * (.30 + .70 * side)) * (1. - .55 * shade), cover);
+}`;
+
+  /* Blades of grass around the camera, grown from the tile coordinates alone: no
+     data is sent. uField = first cell x, z, cells per side, size of a cell;
+     uLook = height, middle x, z of the field, width of a pixel at distance 1. */
+  const BLADE_VS = HEAD + GROUND + CLOCK + MEADOW + `
+uniform mat4 uView; uniform vec4 uField, uLook; uniform vec3 uEye; uniform vec2 uWind; uniform sampler2D uNoise, uBiome, uLayers;
+centroid out vec3 vWorld; centroid out vec3 vColor; centroid out vec3 vNormal; centroid out float vTip;   // centroid: a blade can be thinner than a pixel
+void main() {
+  gl_Position = vec4(2., 2., 2., 1.); vWorld = vec3(0.); vColor = vec3(0.); vNormal = vec3(0., 1., 0.); vTip = 0.;
+  int side = int(uField.z), blade = gl_VertexID / 3, corner = gl_VertexID % 3; vec2 cell = uField.xy + vec2(gl_InstanceID % side, gl_InstanceID / side);
+  vec4 dice = fract(sin(vec4(dot(cell, vec2(127.1, 311.7)), dot(cell, vec2(269.5, 183.3)), dot(cell, vec2(113.5, 271.9)), dot(cell, vec2(246.1, 124.6)))) * 43758.5453);
+  vec2 at = (cell + dice.xy) * uField.w; float reach = uField.z * uField.w * .5, edge = 1. - smoothstep(.78, 1., distance(at, uLook.yz) / reach);
+  if (edge <= 0. || any(lessThan(at, vec2(.1))) || any(greaterThan(at, uWorld - .1))) return;
+  vec4 n1 = texture(uNoise, at * .037), n2 = texture(uNoise, at * .19); vec2 warped = at + (vec2(n1.r + n2.g, n1.b + n2.r) - 1.) * 1.25;
+  vec4 biome = smoothstep(vec4(.3), vec4(.7), texture(uBiome, warped / uWorld)), layer = texture(uLayers, at / uWorld);
+  float green = (1. - biome.g) * (1. - biome.b) * (1. - biome.a) * (1. - .8 * max(layer.g, layer.b)) * smoothstep(.75, .95, layer.a), tall = smoothstep(.30, .75, n2.b * .6 + n1.a * .4);
+  if (green < .35 || dice.z > .7 + .3 * tall) return;
+  vec4 own = fract(dice * (3.7 + float(blade) * 1.93) + float(blade) * .371); vec2 root = at + (own.xy - .5) * uField.w * 1.2;
+  vec3 foot = vec3(root.x, groundAt(root), root.y); vec4 test = uView * vec4(foot, 1.); if (abs(test.x) > test.w * 1.08 || abs(test.y) > test.w * 1.08) return;
+  float high = mix(.13, .29, tall) * (.55 + .75 * own.z) * mix(1., .72, biome.r) * (1. + .35 * layer.r) * green * edge * uLook.x, far = distance(foot, uEye);
+  vec2 across = normalize(vec2(-(uEye.z - foot.z), uEye.x - foot.x) + (own.wx - .5) * far * .9); float wide = max(.022 + .016 * own.w, far * uLook.w * .6);
+  float gust = texture(uNoise, at * .023 - uTime * uMotion * uWind * .085).r, sway = sin(uTime * 2.6 * uMotion + at.x * 1.3 + at.y * .9 + own.x * 5.) * .10;
+  vec2 bend = (own.yz - .5) * .9 + uWind * (smoothstep(.35, .8, gust) * 1.5 + sway); vec3 p = foot; vTip = corner == 2 ? 1. : 0.;
+  if (corner == 2) { p.xz += bend * high; p.y += high * (1. - .25 * min(1., dot(bend, bend))); } else { p.xz += across * wide * (corner == 0 ? -1. : 1.); p.y -= .015; }
+  float e = .6; vNormal = normalize(vec3(foot.y - groundAt(root + vec2(e, 0.)), e, foot.y - groundAt(root + vec2(0., e))));
+  vec3 base = meadow(n1.g * .6 + n2.r * .4, biome.r); base = mix(base, mix(vec3(.065, .19, .03), vec3(.13, .27, .045), n2.b), layer.r * .5);
+  vColor = base * (vTip > .5 ? 1.30 + .50 * own.w : .62) * mix(vec3(1.), vec3(1.12, 1.03, .78), step(.8, own.x) * vTip); vWorld = p; gl_Position = uView * vec4(p, 1.);
+}`;
+  const BLADE_FS = HEAD + LIGHT + `
+centroid in vec3 vWorld; centroid in vec3 vColor; centroid in vec3 vNormal; centroid in float vTip; layout(location=0) out vec4 color;
+void main() {
+  float sun = shadowAt(vWorld, vec3(0., 1., 0.)) * clouds(vWorld.xz); vec3 toEye = normalize(uEye - vWorld);
+  vec3 c = lit(vColor, normalize(vNormal), .78 + .22 * vTip, sun, .15); c += vColor * uSunColor * pow(max(0., dot(-toEye, uSun)), 2.) * sun * vTip * .5;
+  color = vec4(hazy(c, vWorld), 1.);
 }`;
 
   /* Trees, rocks, plants. iA = x, z, yaw, width; iB = height, sway, fresh, snow;
@@ -146,7 +209,7 @@ void main() {
   vec3 c = lit(base, n, vAo, sun * mix(1., vAo, .5), vExtra.w > 0. ? .45 : .1);
   if (vExtra.w > 0.) c += base * uSunColor * pow(max(0., dot(-toEye, uSun)), 3.) * sun * .5;      // light through leaves
   c += pow(1. - max(0., dot(n, toEye)), 4.) * uSkyColor * .1 * vAo + base * vExtra.z;
-  color = vec4(remembered(c, vExtra.x), 1.);
+  color = vec4(hazy(remembered(c, vExtra.x), vWorld), 1.);
 }`;
 
   /* Cells. iA = from x, from z, to x, to z; iB = start, span, kind, fullness;
@@ -202,7 +265,7 @@ void main() {
   vec3 half_ = normalize(uSun + toEye); c += uSunColor * (pow(max(0., dot(n, half_)), armoured ? 38. : 90.) * (armoured ? .35 : .85)) * sun;
   c += uSkyColor * smoothstep(.965, .985, dot(reflect(-toEye, n), normalize(vec3(-.2, .97, .15)))) * .22;
   c = mix(c, vec3(2.6, 2.2, 1.9), vExtra.x * .75); c = mix(c * vec3(.72, .74, .8), c, smoothstep(0., .22, vExtra.w));
-  color = vec4(remembered(c, vExtra.y), 1.);
+  color = vec4(hazy(remembered(c, vExtra.y), vWorld), 1.);
 }`;
   /* Where scenery hides a cell, its shape shows through as a flat tint. */
   const GHOST_FS = HEAD + `
@@ -230,7 +293,11 @@ void main() {
   vec3 p = aPos, n = aNormal; int part = int(aSurface.z + .5); vec3 pivot = uPivot[part]; float swing = 0., stride = sin(t * 12.566 * (1. + uHop * .5) + iB.w);
   float graze = smoothstep(.25, .6, sin(time * .37 + iB.w * 5.)) * rest;
   if (part >= 2 && part <= 5) swing = going * .62 * stride * ((part == 2 || part == 5) ? 1. : -1.) * (uHop > .5 ? ((part < 4) ? 1. : -1.) * ((part == 2 || part == 5) ? 1. : -1.) : 1.);
-  else if (part == 1) swing = -graze * .95 + sin(time * .8) * .05; else if (part == 7) { swing = -graze * .95 * step(uHop, .5) + .22 * step(.94, fract(time * .23)) * sin(time * 40.); pivot = part == 7 ? uPivot[uHop > .5 ? 7 : 1] : pivot; }
+  else if (part == 1 || part == 7) {
+    // Ears twitch around their own root, then follow the head.
+    if (part == 7) { mat2 flick = turn(.22 * step(.94, fract(time * .23)) * sin(time * 40.)); p.xy = pivot.xy + flick * (p.xy - pivot.xy); n.xy = flick * n.xy; }
+    swing = -graze * .95 + sin(time * .8) * .05; pivot = uPivot[1];
+  }
   else if (part == 6) swing = sin(time * (rest > .5 ? 2.2 : 9.)) * .16;
   p -= pivot; mat2 r = turn(swing); p.xy = r * p.xy; n.xy = r * n.xy;
   if (part == 6) { mat2 w = turn(sin(time * 5.) * .3); p.xz = w * p.xz; } p += pivot;
@@ -299,14 +366,14 @@ uniform sampler2D uImage, uBloom; uniform float uBloomAmount, uExposure, uLightP
 vec3 curve(vec3 x) { return clamp((x * (2.51 * x + .03)) / (x * (2.43 * x + .59) + .14), 0., 1.); }
 void main() {
   vec4 scene = texture(uImage, vUv); vec3 bloom = texture(uBloom, vUv).rgb * uBloomAmount; float cover = clamp(scene.a, 0., 1.);
-  vec3 c = curve((scene.rgb + bloom) * uExposure); float g = dot(c, vec3(.3, .59, .11)); c = mix(vec3(g), c, 1.1); c = pow(clamp(c, 0., 1.), vec3(1. / 2.2));
+  vec3 c = curve((scene.rgb + bloom) * uExposure); float g = dot(c, vec3(.3, .59, .11)); c = mix(vec3(g), c, 1.06); c *= mix(vec3(.955, .985, 1.06), vec3(1.025, 1.005, .965), smoothstep(.05, .7, g)); c = pow(clamp(c, 0., 1.), vec3(1. / 2.2));
   vec2 d = (vUv - vec2(.5, .47)) * uAspect; vec3 back = mix(uHaze, uBack, smoothstep(.05, .85, length(d)));
   back += uLightPage > .5 ? vec3(0.) : pow(clamp(bloom * .6, 0., 1.), vec3(1. / 2.2)) * .5; c *= 1. - .16 * smoothstep(.45, 1.05, length(d)) * (1. - uLightPage);
   float dither = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5; color = vec4(mix(back, c, cover) + dither / 255., 1.);
 }`;
 
   V.GL.SHADERS = {
-    ground: [GROUND_VS, GROUND_FS], cliff: [CLIFF_VS, CLIFF_FS], prop: [PROP_VS, PROP_FS], cell: [CELL_VS, CELL_FS], ghost: [CELL_VS, GHOST_FS],
+    ground: [GROUND_VS, GROUND_FS], cloud: [CLOUD_VS, CLOUD_FS], blade: [BLADE_VS, BLADE_FS], cliff: [CLIFF_VS, CLIFF_FS], prop: [PROP_VS, PROP_FS], cell: [CELL_VS, CELL_FS], ghost: [CELL_VS, GHOST_FS],
     rider: [RIDER_VS, PROP_FS], animal: [ANIMAL_VS, PROP_FS], propShadow: [PROP_VS, SHADOW_FS], cellShadow: [CELL_VS, SHADOW_FS], animalShadow: [ANIMAL_VS, SHADOW_FS],
     contact: [CONTACT_VS, CONTACT_FS], particle: [PARTICLE_VS, PARTICLE_FS], ring: [RING_VS, RING_FS], air: [AIR_VS, AIR_FS],
     down: [SCREEN_VS, DOWN_FS], up: [SCREEN_VS, UP_FS], composite: [SCREEN_VS, COMPOSITE_FS],
