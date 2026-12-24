@@ -26,6 +26,7 @@ from cellgame.server.settings import (GAME_MODES, PRESETS, SCOREBOARD_CHOICES, S
 from cellgame.server.leaderboard import objective_title
 from cellgame.server.sim_process import sim_loop
 from cellgame.server.world_rules import WorldRuleEngine
+from cellgame.shared.console import use_utf8_output
 from cellgame.shared.manifest import ManifestError, PERCEPTION_MODELS, METRICS, build_manifest
 from cellgame.shared.properties import PropertiesError, load_properties
 from cellgame.shared.world_parameters import DEFAULTS, BOUNDS
@@ -216,6 +217,7 @@ def describe(settings, manifest):
 
 
 def main():
+    use_utf8_output()
     ap = build_parser()
     args = ap.parse_args()
     settings = load_settings(ap, args)

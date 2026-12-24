@@ -79,7 +79,8 @@ def test_command_line_beats_file_beats_default():
 def test_world_rules_path_is_relative_to_the_file_and_beats_its_preset():
     with tempfile.TemporaryDirectory() as tmp:
         settings = resolve_server_settings(server_args(), {"world-rules": "mine.py", "world-preset": "lush"}, Path(tmp))
-        assert Path(settings["world_rules"]) == Path(tmp) / "mine.py"
+        # Settings hold resolved paths; the temporary folder may be a symlink or a Windows 8.3 name (RUNNER~1).
+        assert Path(settings["world_rules"]) == Path(tmp).resolve() / "mine.py"
         settings = resolve_server_settings(server_args(world_preset="deep-dive"), {"world-rules": "mine.py"}, Path(tmp))
         assert settings["world_rules"] is None and settings["world_preset"] == "deep-dive"
         settings = resolve_server_settings(server_args(), {}, Path(tmp))
@@ -94,7 +95,7 @@ def test_client_precedence():
         args.name = "from-cli"
         settings = resolve_client_settings(args, props, Path(tmp))
         assert settings["server"] == "ws://10.0.0.5:9000" and settings["http_port"] == 9100
-        assert settings["name"] == "from-cli" and Path(settings["rules"]) == Path(tmp) / "r.py"
+        assert settings["name"] == "from-cli" and Path(settings["rules"]) == Path(tmp).resolve() / "r.py"
 
 
 def test_manifest_options_from_properties():

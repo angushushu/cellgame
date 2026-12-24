@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT))
 from client.net import ClientState, GameClient
 from server.net import GameServer
 from server.world import WorldState
+from shared.console import use_utf8_output
 from shared.profiles import validate_profile
 from shared.protocol import decode_msg, encode_msg
 
@@ -56,6 +57,7 @@ class FakeSession:
 
 
 def main():
+    use_utf8_output()  # the in-process server logs Chinese names
     assert validate_profile("  小细胞  ", "#aabbcc") == ("小细胞", "#AABBCC")
     for name, color in (("", "#ABCDEF"), ("a\nb", "#ABCDEF"), ("a", "red"), ("a", "#000000extra")):
         try:

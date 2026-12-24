@@ -77,7 +77,7 @@ async def main():
     server = subprocess.Popen(
         [PY, "-m", "server.main", "--port", str(WS_PORT),
          "--http-port", str(HTTP_PORT), "--tick-ms", "1000"],
-        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8")
     try:
         status = await asyncio.to_thread(wait_http,
                                          f"http://127.0.0.1:{HTTP_PORT}/")

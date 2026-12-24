@@ -9,6 +9,7 @@ sys.path.insert(0,str(ROOT))
 from cellgame.client.net import ClientState, GameClient
 from cellgame.server.net import GameServer
 from cellgame.server.world import WorldState
+from cellgame.shared.console import use_utf8_output
 from cellgame.shared.protocol import encode_msg, decode_msg
 
 class Socket:
@@ -67,4 +68,6 @@ async def check():
     assert len(state.chat_messages)==1 and state.chat_last_result=={'request_id':'next','error':None}
     print('CHAT PROTOCOL TEST PASSED')
 
-if __name__=='__main__': asyncio.run(check())
+if __name__=='__main__':
+    use_utf8_output()  # the in-process server logs Chinese names
+    asyncio.run(check())
