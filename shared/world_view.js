@@ -154,11 +154,7 @@
           }
           return;
         }
-        this.centerX = this.drag.cx; this.centerY = this.drag.cy;
-        const delta = this.screenDeltaToWorld((event.clientX - this.drag.x) / rect.width, (event.clientY - this.drag.y) / rect.height,
-                                              (this.drag.x - rect.left) / rect.width, (this.drag.y - rect.top) / rect.height);
-        this.centerX = this.drag.cx - delta.x;
-        this.centerY = this.drag.cy - delta.y;
+        this.dragTo(event, rect);
         this.render();
       });
       canvas.addEventListener('pointerleave', () => { if (this.hoverHandler) this.hoverHandler(null); });
@@ -199,6 +195,14 @@
       return {x: x0 + fx * w, y: y0 + fy * h};
     }
     /* The same for a movement that starts at (fromX, fromY). */
+    /* Move the view so that the land under the finger stays there. */
+    dragTo(event, rect) {
+      this.centerX = this.drag.cx; this.centerY = this.drag.cy;
+      const delta = this.screenDeltaToWorld((event.clientX - this.drag.x) / rect.width, (event.clientY - this.drag.y) / rect.height,
+                                            (this.drag.x - rect.left) / rect.width, (this.drag.y - rect.top) / rect.height);
+      this.centerX = this.drag.cx - delta.x;
+      this.centerY = this.drag.cy - delta.y;
+    }
     screenDeltaToWorld(fx, fy, fromX = 0, fromY = 0) {
       if (this.isIso()) {
         const w = this.canvas.width, h = this.canvas.height;

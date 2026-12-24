@@ -17,6 +17,7 @@
   const FOV = 26 * Math.PI / 180, YAW = Math.PI / 4;
   const PITCH_FAR = 44 * Math.PI / 180, PITCH_NEAR = 36 * Math.PI / 180;   // looking down from afar, across from close by
   const PITCH_RANGE = [24 * Math.PI / 180, 80 * Math.PI / 180];
+  const FIT_LEVEL = 3;              // about the mean height of the land, for the view of the whole map
   const PICK_HEIGHT = .2;           // pointer picks tiles slightly above the ground
   const SLOW_FRAME = 30, SLOW_FRAMES = 45, HOPELESS_FRAME = 90;   // ms, frames in a row, ms
 
@@ -32,6 +33,7 @@
       this.eye = add(target, this.forward, -distance);
       this.zoomY = 1 / Math.tan(FOV / 2); this.zoomX = this.zoomY * height / width;
       const near = distance * .12, far = distance * 4 + 60, a = (far + near) / (far - near), b = -2 * far * near / (far - near);
+      this.near = near; this.far = far;
       const {right: r, up: u, forward: f, eye: e} = this, x = this.zoomX, y = this.zoomY;
       this.matrix = new Float32Array([x * r[0], y * u[0], a * f[0], f[0], x * r[1], y * u[1], a * f[1], f[1], x * r[2], y * u[2], a * f[2], f[2],
         -x * dot(r, e), -y * dot(u, e), -a * dot(f, e) + b, -dot(f, e)]);
@@ -65,13 +67,13 @@
     }
   }
   /* The distance from which the whole land just fits. */
-  function fitDistance(width, height, yaw, pitch, cw, ch) {
+  function fitDistance(width, height, yaw, pitch, cw, ch, level = .4) {
     const deep = Math.min(width, height) * .045;
     let distance = width + height;
     for (let step = 0; step < 14; step++) {
-      const camera = new Camera([width / 2, .4, height / 2], distance, yaw, pitch, cw, ch);
+      const camera = new Camera([width / 2, level, height / 2], distance, yaw, pitch, cw, ch);
       let need = 0;
-      for (const [x, y] of [[0, 0], [width, 0], [0, height], [width, height]]) for (const h of [1.6, -deep]) {
+      for (const [x, y] of [[0, 0], [width, 0], [0, height], [width, height]]) for (const h of [level + 2.5, -deep]) {
         const [px, py] = camera.project(x, h, y); need = Math.max(need, Math.abs(px / cw * 2 - 1) / .96, Math.abs(py / ch * 2 - 1) / .95);
       }
       distance *= need;
@@ -106,7 +108,7 @@
     if (this.data) this.update(this.data);
   };
 
-  const canvasView = {render: P.renderIso, ground: P.updateIsoGround, toWorld: P.isoScreenToWorld, refresh: P.refreshTheme, wheel: P.wheel, addEffects: P.addEffects, alongScreen: P.alongScreen, reset: P.reset};
+  const canvasView = {render: P.renderIso, ground: P.updateIsoGround, toWorld: P.isoScreenToWorld, refresh: P.refreshTheme, wheel: P.wheel, dragTo: P.dragTo, addEffects: P.addEffects, alongScreen: P.alongScreen, reset: P.reset};
   P.paintsItself = function () { return this.is3d(); };
   P.alwaysMoving = function () { return this.is3d(); };
   P.addEffects = function (events) { if (this.is3d()) this.scheduleFrame(); else canvasView.addEffects.call(this, events); };
@@ -133,15 +135,16 @@
   P.cameraAt = function (v) {
     const g = this.gl3, w = this.canvas.width, h = this.canvas.height, key = w + 'x' + h, close = Math.max(0, Math.min(1, v.zoom / 3.4));
     const pitch = Math.max(PITCH_RANGE[0], Math.min(PITCH_RANGE[1], PITCH_FAR + (PITCH_NEAR - PITCH_FAR) * close + v.tilt));
-    if (g.fitKey !== key) { g.fit = fitDistance(this.width, this.height, YAW, PITCH_FAR, w, h); g.fitKey = key; }
-    return new Camera([v.x, g.scene ? g.scene.terrain.heightAt(v.x, v.y) * close : 0, v.y], g.fit / Math.pow(2, v.zoom), v.yaw, pitch, w, h);
+    if (g.fitKey !== key) { g.fit = fitDistance(this.width, this.height, YAW, PITCH_FAR, w, h, FIT_LEVEL); g.fitKey = key; }
+    const terrain = g.scene && g.scene.terrain, level = terrain ? terrain.middle + (terrain.heightAt(v.x, v.y) - terrain.middle) * close : FIT_LEVEL;
+    return new Camera([v.x, level, v.y], g.fit / Math.pow(2, v.zoom), v.yaw, pitch, w, h);
   };
   P.moveCamera3d = function () {
     const g = this.gl3, goal = this.goal3d(), now = this.now();
     if (!g.view || !this.effectsEnabled) g.view = {...goal};
     else {
       const k = 1 - Math.exp(-Math.min(100, now - g.moved) / 95);
-      for (const name of Object.keys(goal)) { const pull = this.drag && (name === 'x' || name === 'y') ? 1 : k; g.view[name] += (goal[name] - g.view[name]) * pull; }
+      for (const name of Object.keys(goal)) { const pull = this.drag && (name === 'x' || name === 'y') ? (this.drag.land ? 1 : 0) : k; g.view[name] += (goal[name] - g.view[name]) * pull; }
     }
     g.moved = now;
     g.moving = Object.keys(goal).some(name => Math.abs(goal[name] - g.view[name]) > (name === 'x' || name === 'y' ? .01 : .002));
@@ -158,7 +161,7 @@
   P.pick3d = function (camera, px, py) {
     const terrain = this.gl3.scene.terrain;
     let p = camera.ground(px, py, camera.target[1]);
-    for (let k = 0; k < 3; k++) p = camera.ground(px, py, terrain.heightAt(p.x, p.y) + PICK_HEIGHT);
+    for (let k = 0; k < 6; k++) p = camera.ground(px, py, terrain.heightAt(p.x, p.y) + PICK_HEIGHT);
     return p;
   };
   P.canTurn = function () { return this.is3d(); };
@@ -179,11 +182,26 @@
     const step = Math.max(-1, Math.min(1, -event.deltaY * (event.deltaMode === 1 ? 20 : 1) / 240)), land = this.pick3d(this.cameraAt(this.goal3d()), px, py);
     const zoom = Math.max(1, Math.min(16, this.zoom * Math.pow(2, step)));
     this.zoom = Math.abs(zoom - 1) < .03 ? 1 : zoom;
-    for (let k = 0; k < 3; k++) {
-      const p = this.pick3d(this.cameraAt(this.goal3d()), px, py);
-      if (Number.isFinite(p.x + p.y)) { this.centerX += land.x - p.x; this.centerY += land.y - p.y; }
-    }
+    this.hold(land, px, py, () => this.goal3d());
     this.setZoom(this.zoom);
+  };
+  /* Move the view until this point of the land is under a canvas pixel. Repeated,
+     because the camera rises and falls with the hills it looks at. */
+  P.hold = function (land, px, py, view) {
+    for (let k = 0; k < 8; k++) {
+      const p = this.pick3d(this.cameraAt(view()), px, py);
+      if (!Number.isFinite(p.x + p.y)) return;
+      this.centerX += land.x - p.x; this.centerY += land.y - p.y;
+    }
+  };
+  P.dragTo = function (event, rect) {
+    if (!this.is3d() || !this.gl3.view) { canvasView.dragTo.call(this, event, rect); return; }
+    const g = this.gl3, drag = this.drag, wide = this.canvas.width / rect.width, high = this.canvas.height / rect.height;
+    if (!drag.land) {      // take hold of what is on the screen now, even in the middle of a glide
+      drag.land = this.pick3d(this.cameraAt(g.view), (drag.x - rect.left) * wide, (drag.y - rect.top) * high);
+      this.centerX = g.view.x; this.centerY = g.view.y;
+    }
+    this.hold(drag.land, (event.clientX - rect.left) * wide, (event.clientY - rect.top) * high, () => ({...g.view, ...this.goal3d(), zoom: g.view.zoom, yaw: g.view.yaw, tilt: g.view.tilt}));
   };
   P.renderIso = function (time, hidden) {
     const g = this.is3d() && this.gl3;

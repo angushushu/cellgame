@@ -179,20 +179,21 @@
     m.blob([.32, .1, -.28 + next() * .1], [.2, .2, .24], grey, {rough: .22, seed: seed * 13, detail: 0, tint: 1, floor: -.1, ao});
     return m.build();
   }
-  /* A sand mound with a crest; neighbours run together as dunes. */
+  /* A sand mound with a crest; neighbours run together as dunes. Its foot goes on
+     below the ground, so that no edge shows on a slope. */
   function dune(seed, N = 12) {
     const m = new Mesh(), next = random(seed), R = .74, bend = next() * 1.5;
     const height = (x, z) => {
-      const r = Math.hypot(x, z) / R;
-      if (r >= 1) return -.06;
+      const r = Math.hypot(x, z) / R, foot = -.05 - .55 * Math.max(0, r - .86);
+      if (r >= 1) return foot;
       const crest = Math.cos(Math.atan2(z, x) - bend) * r;
-      return -.06 + .6 * Math.pow(1 - r * r, 1.5) * (1 + .28 * crest);
+      return foot + .6 * Math.pow(1 - r * r, 1.5) * (1 + .28 * crest);
     };
-    const at = (i, j) => { const x = (i / N * 2 - 1) * R, z = (j / N * 2 - 1) * R; return [x, height(x, z), z]; };
+    const at = (i, j) => { const x = (i / N * 2 - 1) * R * 1.24, z = (j / N * 2 - 1) * R * 1.24; return [x, height(x, z), z]; };
     const normal = p => { const e = .03; return unit([height(p[0] - e, p[2]) - height(p[0] + e, p[2]), 2 * e, height(p[0], p[2] - e) - height(p[0], p[2] + e)]); };
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
       const a = at(i, j), b = at(i, j + 1), c = at(i + 1, j + 1), d = at(i + 1, j);
-      if (Math.max(a[1], b[1], c[1], d[1]) <= -.059) continue;
+      if (Math.max(a[1], b[1], c[1], d[1]) <= -.2) continue;
       m.quad(a, b, c, d, [1, 1, 1], {tint: 1, ao: p => .7 + .3 * Math.min(1, Math.max(0, p[1] / .3))}, [a, b, c, d].map(normal));
     }
     return m.build();
@@ -330,11 +331,31 @@
     return {mesh: m.build(), pivots: [[0, 0, 0], [.2, hip + .16, 0], [.17, hip + .04, 0], [.17, hip + .04, 0], [-.2, hip + .04, 0], [-.2, hip + .04, 0], [-.27, hip + .12, 0], [.28, hip + .28, 0]], hop: 0};
   }
 
+  /* A crumb of land that floats beside the big one: turf on a hanging rock. */
+  function islet(seed, bare = false) {
+    const m = new Mesh(), next = random(seed), turf = linear([112, 142, 72]), soil = linear([112, 78, 52]), low = linear([92, 90, 98]), top = bare ? linear([150, 146, 142]) : turf;
+    const paint = (p, n) => (p[1] > -.06 ? top : p[1] > -.3 && !bare ? soil : times(low, .8 + .3 * n[1] + .2 * next()));
+    m.tube([[.02, -1.6, .02, 0], [.04, -1.3, 0, .18], [-.03, -1, .05, .4], [.05, -.62, -.04, .66], [.02, -.28, .02, .9], [0, -.05, 0, 1], [0, .03, 0, .82], [0, .1, 0, .3], [0, .12, 0, 0]], 9, paint, {star: .84, twist: seed, ao: p => Math.max(.45, 1 + p[1] * .45)});
+    for (let k = 0; k < (bare ? 0 : 3); k++) {
+      const x = (next() - .5) * .9, z = (next() - .5) * .9, r = .2 + next() * .08;
+      m.tube([[x, .02, z, .035], [x, .3, z, .03]], 5, BARK);
+      for (const [y, s] of [[.2, 1], [.42, .75], [.62, .5]]) m.tube([[x, y, z, r * s], [x, y + .36, z, 0]], 8, times(linear([78, 132, 70]), .7 + y * .5), {star: .75, twist: y * 9}).tube([[x, y + .04, z, 0], [x, y, z, r * s]], 8, linear([34, 62, 36]), {star: .75, twist: y * 9});
+    }
+    return m.build();
+  }
+
   /* A droplet for particles and a flat disc for soft contact shadows. */
   function droplet() { return new Mesh().blob([0, 0, 0], [1, 1, 1], [1, 1, 1], {detail: 1, smooth: true, tint: 1}).build(); }
   function disc() {
     const m = new Mesh();
     m.quad([-1, 0, -1], [-1, 0, 1], [1, 0, 1], [1, 0, -1], [1, 1, 1], {tint: 1});
+    return m.build();
+  }
+
+  /* A flat band cut into short pieces, so that it can follow the ground. */
+  function strip() {
+    const m = new Mesh(), n = 6;
+    for (let k = 0; k < n; k++) { const a = k / n * 2 - 1, b = (k + 1) / n * 2 - 1; for (const [c, d] of [[-1, 0], [0, 1]]) m.quad([a, 0, c], [a, 0, d], [b, 0, d], [b, 0, c], [1, 1, 1], {tint: 1}); }
     return m.build();
   }
 
@@ -344,7 +365,7 @@
       conifer: [conifer(3), conifer(8), conifer(21)], broadleaf: [broadleaf(5), broadleaf(9), broadleaf(14, BIRCH)], palm: [palm()],
       rock: [rock(2), rock(6), rock(15)], dune: [dune(1), dune(4)], bush: [bush()], berries: [berries()], thorns: [thorns()],
       tuft: [tuft(1, 7), tuft(2, 8), tuft(3, 6), tuft(4, 6, linear([250, 246, 240]))],
-      cell: [cell(6), cell(3)], horns: [horns()], eyes: [eyes()], droplet: [droplet()], disc: [disc()],
+      cell: [cell(6), cell(3)], horns: [horns()], eyes: [eyes()], droplet: [droplet()], disc: [disc()], strip: [strip()], islet: [islet(3), islet(8, true)],
       animals: {1: animal(1), 2: animal(2), 3: animal(3)},
       far: {broadleaf: [broadleaf(5, BARK, 0), broadleaf(9, BARK, 0), broadleaf(14, BIRCH, 0)], rock: [rock(2, 0), rock(6, 0), rock(15, 0)],
             dune: [dune(1, 5), dune(4, 5)], bush: [bush(0)], berries: [berries(0)]},
