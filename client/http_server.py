@@ -52,7 +52,8 @@ def design_of(body: dict):
     return body["design"] if "design" in body else body.get("config")
 
 class ConsoleServer:
-    def __init__(self, state, executor, client, host="127.0.0.1", port=8081):
+    def __init__(self, state, executor, client, host="127.0.0.1", port=8081, *, mobile_token=None):
+        self.mobile_token = mobile_token
         self.state = state
         self.executor = executor
         self.client = client
@@ -207,7 +208,19 @@ class ConsoleServer:
                     return {}
                 return json.loads(self.rfile.read(n).decode("utf-8"))
 
+            def _authorized(self):
+                if srv.mobile_token is None:
+                    return True
+                if (self.headers.get('Host') == f'127.0.0.1:{srv.port}'
+                        and f'cellgame_session={srv.mobile_token}' in
+                        [item.strip() for item in self.headers.get('Cookie', '').split(';')]):
+                    return True
+                self._send(403, json.dumps({'error': '来源不允许'}))
+                return False
+
             def do_GET(self):
+                if not self._authorized():
+                    return
                 if self.path in ("/", "/index.html"):
                     here = os.path.dirname(os.path.abspath(__file__))
                     with open(os.path.join(here, "console.html"), "rb") as f:
@@ -271,6 +284,13 @@ class ConsoleServer:
                     self._send(404, json.dumps({"error": "not found"}))
 
             def do_POST(self):
+                if not self._authorized():
+                    return
+                if srv.mobile_token is not None and self.path in (
+                    '/api/rules', '/api/submit', '/api/service/apply', '/api/preview',
+                ):
+                    self._send(200, json.dumps({'ok': False, 'error': '安卓试玩版暂不支持此功能'}))
+                    return
                 # The console can load local Python rules; require JSON and
                 # reject cross-origin browser requests before reading a body.
                 content_type = self.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
@@ -519,6 +539,8 @@ class ConsoleServer:
                     self._send(404, json.dumps({"error": "not found"}))
 
         self.httpd = ThreadingHTTPServer((self.host, self.port), Handler)
+        if self.port == 0:
+            self.port = self.httpd.server_port
         t = threading.Thread(target=self.httpd.serve_forever, daemon=True)
         t.start()
         print(f"[client] console page at http://{self.host}:{self.port}/",

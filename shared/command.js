@@ -93,6 +93,57 @@
     listen(frame) {
       const canvas = this.canvas;
       canvas.addEventListener('contextmenu', event => event.preventDefault());
+      const touchMode = frame?.parentElement.querySelector('[data-touch-mode]');
+      if (touchMode) {
+        let selecting = false, gesture = null;
+        touchMode.addEventListener('click', () => {
+          selecting = !selecting;
+          touchMode.setAttribute('aria-pressed', String(selecting));
+          touchMode.textContent = selecting ? '地图：圈选 / 下令' : '地图：拖动';
+        });
+        canvas.addEventListener('pointerdown', event => {
+          if (event.pointerType !== 'touch' || (!selecting && !this.targeting)) return;
+          event.stopImmediatePropagation();
+          if (!event.isPrimary) return;
+          const point = this.fraction(event);
+          gesture = {id: event.pointerId, x: event.clientX, y: event.clientY, targeting: this.targeting};
+          if (!gesture.targeting && this.mode !== 'auto') {
+            this.lasso = {points: [point], x: event.clientX, y: event.clientY, far: false};
+          }
+          canvas.setPointerCapture(event.pointerId);
+        }, true);
+        canvas.addEventListener('pointermove', event => {
+          if (event.pointerId !== gesture?.id) return;
+          event.stopImmediatePropagation();
+          if (this.lasso && Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > DRAG_PX) {
+            this.lasso.far = true;
+            this.lasso.points.push(this.fraction(event));
+            this.view.render();
+          }
+        }, true);
+        const finish = event => {
+          if (event.pointerId !== gesture?.id) return;
+          event.stopImmediatePropagation();
+          const {x, y, targeting} = gesture, lasso = this.lasso;
+          gesture = this.lasso = null;
+          if (event.type === 'pointerup') {
+            const tap = Math.hypot(event.clientX - x, event.clientY - y) < DRAG_PX;
+            const tile = this.tileAt(event), d = this.view.data;
+            if (targeting) {
+              if (tap && tile && this.targeting === targeting) this.order(targeting, tile);
+            } else if (this.mode === 'auto') this.say(AUTO_NOTE, true);
+            else if (lasso?.far) this.selectLasso([...lasso.points, this.fraction(event)], event);
+            else if (tap && tile && d?.myPlayer) {
+              if (d.owners[tile[1] * d.width + tile[0]] === d.myPlayer) {
+                this.send('/api/select', {positions: [tile], mode: 'replace', unit: this.unit});
+              } else if (this.selectionCount() || this.selecting) this.smartOrder(tile);
+              else this.say('先点选或圈出自己的细胞，再点地图下令。', true);
+            }
+          }
+          this.view.render();
+        };
+        for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, finish, true);
+      }
       canvas.addEventListener('pointerdown', event => {
         if (event.button === 2 && this.mode === 'auto') {
           this.say(AUTO_NOTE, true);
