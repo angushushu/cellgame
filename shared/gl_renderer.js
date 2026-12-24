@@ -18,6 +18,8 @@
     {pixels: 1.3e6, samples: 4, shadow: 1024, bloom: 4, air: 260, grass: 100, nooks: true}, {pixels: 1.1e6, samples: 0, shadow: 1024, bloom: 0, air: 0, grass: 0},
     {pixels: .55e6, samples: 0, shadow: 512, bloom: 0, air: 0, grass: 0},
   ];
+  // Finer trees and rocks, finer animals and fur: only while no more tiles than this are on screen, however sharp it is.
+  const NATURE_VIEW = 3200, ANIMAL_VIEW = 1500, FUR_VIEW = 900;
   const TUFT = .3, BLADES = 5;      // tiles between tufts of grass, blades in each
   const UNITS = {uHeight: 0, uShadow: 1, uNoise: 2, uBiome: 3, uLayers: 4, uShade: 5, uImage: 6, uBloom: 7, uTrail: 8, uDepth: 9, uNook: 10};
   /* Light per page theme; the sun stands behind the left shoulder of the land. */
@@ -350,7 +352,7 @@
       this.stats.draws = 0; this.stats.triangles = 0;
       if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
       this.upload(); this.camera = camera; this.refine(motion ? 3 : 30);
-      const {runs, tiles} = this.visibleRuns(camera), close = tile > 15, detailed = tile > 7.5, matrix = this.sunMatrix(camera, sun);
+      const {runs, tiles} = this.visibleRuns(camera), close = tile > 15, wide = camera.width * camera.height / (tile * tile), detailed = tile > 7.5, matrix = this.sunMatrix(camera, sun);
       this.frame = {uView: matrix, uWorld: [s.width, s.height], uTime: time, uMotion: motion ? 1 : 0, uClock: motion ? time : 20, uWind: [.55, .35], uEye: camera.eye, uSun: sun, uSunColor: look.sunColor, uSkyColor: look.sky, uBounce: look.bounce,
         uShadowMatrix: matrix, uShadowTexel: 1 / this.shadow.size, uUnknown: look.unknown, uGrid: Math.max(0, Math.min(.07, (tile - 14) * .004)), uGlow: 1, uNear: Math.max(0, Math.min(1, (tile - 12) / 14)), uDeep: land.cliff.deep, uAir: look.air, uReach: camera.distance, uRelief: 1 + 1.9 * Math.max(0, Math.min(1, (14 - tile) / 7)), uGrow: detailed ? 0 : .09, uRider: 0};
       for (const name of ['uHeight', 'uBiome', 'uLayers', 'uShade', 'uNoise', 'uTrail']) this.bind(name, this.textures[name].id);
@@ -368,10 +370,10 @@
       gl.drawArraysInstanced(gl.TRIANGLES, 0, patch.count, tiles.length / 4); this.stats.draws++; this.stats.triangles += patch.count / 3 * tiles.length / 4;
       this.surroundings(camera, look);
       if (detailed) { if (motion && s.prints.until > time) this.tracks(); this.contacts(); }
-      const fine = tile > 15 && q.nooks ? '^' : ''; this.use('prop'); this.props(SOLID, runs, detailed ? fine : '~');
+      const fine = close && wide < NATURE_VIEW && q.nooks ? '^' : ''; this.use('prop'); this.props(SOLID, runs, detailed ? fine : '~');
       if (tile > 5) { gl.disable(gl.CULL_FACE); this.props(PLANTS, runs, close ? fine : '~'); gl.enable(gl.CULL_FACE); }
       this.grass(camera, q.grass);
-      this.ghosts(close); this.living('cell', close, detailed); this.wildlife('animal', tile > 18, tile > 34 && q.fur || 0); this.effects(time, motion, camera, q, close);
+      this.ghosts(close); this.living('cell', close, detailed); this.wildlife('animal', tile > 18 && wide < ANIMAL_VIEW, tile > 45 && wide < FUR_VIEW && q.fur || 0); this.effects(time, motion, camera, q, close);
       this.finish(t, look, theme, w, h, camera);
     }
     blend(source, target) { const gl = this.gl; gl.enable(gl.BLEND); gl.blendFuncSeparate(source, target, gl.ZERO, gl.ONE); gl.depthMask(false); }
