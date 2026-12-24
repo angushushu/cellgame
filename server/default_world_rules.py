@@ -64,7 +64,7 @@ def after_actions(events, world_view, tick):
 
 def before_ecology(world_view, tick):
     import numpy as np
-    data = world_view.get_region(0, 0, world_view.width, world_view.height)
+    data = world_view.get_region(0, 0, world_view.width, world_view.height, fields=("env_material", "owner"))
     material, owner = data["env_material"], data["owner"]
     ys, xs = np.where((owner != 0) & ((material == 2) | (material == 3)))
     return [{"type": "adjust_energy", "x": int(x), "y": int(y),

@@ -57,7 +57,7 @@ On macOS/Linux, use `venv/bin/python`. See the [full overview](docs/overview_en.
 | :--- | :--- |
 | Species and local agents | [Species flowcharts](docs/SPECIES_FLOW_zh.md) · [Programming guide](docs/automaton_zh.md) · [HTTP agent example](examples/local_agent_service.py) |
 | Cell, Entity and Unity | [Multiscale interfaces](docs/MULTISCALE.md) |
-| Hosting and gameplay | [Map size, speed, spawning, scoreboard, chat and connected forms](docs/GAMEPLAY_zh.md) · [Real-time command: lasso, flowchart macros and game modes](docs/COMMAND_zh.md) · [Interface](docs/UI_zh.md) |
+| Hosting and gameplay | [Map size, speed, spawning, scoreboard, chat and connected forms](docs/GAMEPLAY_zh.md) · [Real-time command: lasso, flowchart macros and game modes](docs/COMMAND_zh.md) · [Interface](docs/UI_zh.md) · [Speed](docs/PERFORMANCE_zh.md) |
 | Worlds and perception | [World rules](docs/world_rules_zh.md) · [Perception](docs/WORLD_MANIFEST_zh.md) · [Blocks](docs/BLOCKS_zh.md) · [Wildlife and 2.5D view](docs/WILDLIFE_zh.md) · [UI design](docs/UI_zh.md) |
 | Integrations | [Core standard](docs/CORE_STANDARD_zh.md) · [Core review](docs/CORE_REVIEW_zh.md) |
 | More | [Full overview](docs/overview_en.md) · [Examples](examples/) · [Tests](tests/) |
@@ -68,7 +68,7 @@ Most detailed guides are currently in Chinese.
 
 Bug reports, species, worlds and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). CellGame is free software under the [GNU General Public License v3.0 or later](LICENSE): you may use, study, share and modify it, and versions you distribute must stay open under the same license.
 
-> **Alpha:** The world is a 2D simulation with visual depth effects and an optional 2.5D (isometric) view. Unity is currently a local coordination view, not a persistent server-side group. The prototype has no authentication or encrypted transport; use trusted networks and run only trusted Python rules.
+> **Alpha:** The world is a 2D simulation; the maps draw it as a lit 3D landscape (the 2.5D view, WebGL 2) or as a flat 2D map. Unity is currently a local coordination view, not a persistent server-side group. The prototype has no authentication or encrypted transport; use trusted networks and run only trusted Python rules.
 
 ---
 <div align="center"><sub>Small rules. Living systems. New possibilities.</sub></div>

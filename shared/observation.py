@@ -85,6 +85,16 @@ _BIT_TABLE = np.array([[_BOND_BITS.get((dx, dy), -1) for dx in (-1, 0, 1)] for d
 _TILE_COLUMNS = ("species", "type", "state", "energy", "food", "temp", "env_visible")
 
 
+def tile_keys(xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
+    """One integer per tile, in row-major map order whatever the world's size."""
+    return (np.asarray(ys, dtype=np.int64) << 20) + np.asarray(xs, dtype=np.int64)
+
+
+def _distinct(keys: np.ndarray) -> bool:
+    """No value occurs twice. Tables arrive sorted, which settles it in one pass."""
+    return bool(np.all(keys[1:] > keys[:-1])) or len(np.unique(keys)) == len(keys)
+
+
 def _cell_offsets(cells: np.ndarray, metric: str, blanket: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """(observer, dx, dy) for every offset each cell perceives, grouped by
     observer in row-major offset order.
@@ -143,14 +153,14 @@ def validate_observation(obs: dict[str, Any], manifest: dict[str, Any]) -> None:
             continue
         if len(rows) > width * height or np.any((rows["x"] < 0) | (rows["x"] >= width) | (rows["y"] < 0) | (rows["y"] >= height)):
             raise ProtocolError(f"invalid {key} coordinates")
-        if len(np.unique(rows["y"].astype(np.int64) * width + rows["x"])) != len(rows):
+        if not _distinct(tile_keys(rows["x"], rows["y"])):
             raise ProtocolError(f"duplicate {key} coordinates")
     cells, tiles = obs["cells"], obs["tiles"]
     if np.any(cells["cell_id"] == 0) or len(np.unique(cells["cell_id"])) != len(cells):
         raise ProtocolError("invalid cell identities")
     if np.any((cells["role"] < 0) | (cells["role"] > 2)) or np.any((cells["sense_radius"] < 0) | (cells["sense_radius"] > MAX_RADIUS)):
         raise ProtocolError("invalid cell role or radius")
-    if not np.all(np.isin(tiles["occupant"], [EMPTY, MINE, OTHER, HIDDEN])):
+    if np.isin(tiles["occupant"], (EMPTY, MINE, OTHER, HIDDEN), invert=True).any():
         raise ProtocolError("invalid wire occupant code")
     for key in ("materials", "biomes", "blocks", "fauna"):
         if key in obs:
@@ -264,16 +274,18 @@ def intentions_to_v2(intents: np.ndarray, obs: dict[str, Any]) -> np.ndarray:
 
     Rows whose source is not one of the observed own cells are dropped.
     """
-    cells = obs["cells"]
-    ids = {(int(x), int(y)): int(cid) for cid, x, y in zip(cells["cell_id"], cells["x"], cells["y"])}
-    out = []
-    for row in np.asarray(intents):
-        cid = ids.get((int(row["src_x"]), int(row["src_y"])))
-        if cid is None:
-            continue
-        out.append([cid, int(row["action"]), int(row["tgt_x"]) - int(row["src_x"]),
-                    int(row["tgt_y"]) - int(row["src_y"]), int(row["param"])])
-    return np.asarray(out, dtype=np.int64).reshape(-1, V2_ROW_WIDTH)
+    cells, intents = obs["cells"], np.asarray(intents)
+    rows = np.empty((len(intents), V2_ROW_WIDTH), dtype=np.int64)
+    if not len(cells) or not len(intents):
+        return rows[:0]
+    keys, wanted = tile_keys(cells["x"], cells["y"]), tile_keys(intents["src_x"], intents["src_y"])
+    order = np.argsort(keys)
+    found = order[np.minimum(np.searchsorted(keys, wanted, sorter=order), len(keys) - 1)]
+    rows[:, 0] = cells["cell_id"][found]
+    rows[:, 1], rows[:, 4] = intents["action"], intents["param"]
+    rows[:, 2] = intents["tgt_x"].astype(np.int64) - intents["src_x"]
+    rows[:, 3] = intents["tgt_y"].astype(np.int64) - intents["src_y"]
+    return rows[keys[found] == wanted]
 
 
 def observation_to_world(obs: dict[str, Any], player_id: int, width: int, height: int) -> Any:
