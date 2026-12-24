@@ -16,8 +16,9 @@ const saved = {};
 global.document = {createElement() { return canvas(); }};
 global.localStorage = {getItem(key) { return saved[key] || null; }};
 const load = name => require(path.join(__dirname, '..', 'shared', name + '.js'));
-for (const name of ['world_view', 'world_view_models', 'world_view_25d', 'gl_meshes', 'gl_shaders', 'gl_terrain', 'gl_scene', 'gl_renderer']) load(name);
+for (const name of ['world_view', 'world_view_models', 'world_view_25d', 'gl_meshes', 'gl_sculpt', 'gl_animals', 'gl_nature', 'gl_shaders', 'gl_terrain', 'gl_scene', 'gl_renderer']) load(name);
 const V = global.CellWorldView, G = V.GL;
+const {inView} = G.Renderer.prototype;
 /* A renderer that only counts, in place of the one that needs WebGL. */
 class CountingRenderer {
   constructor() { this.canvas = canvas(); this.quality = 0; this.software = CountingRenderer.software; this.frames = []; this.changes = 0; }
@@ -38,11 +39,50 @@ function checkMesh(name, mesh) {
     assert(Math.max(...v.subarray(0, 3).map(Math.abs)) < 3, name + ' is too big');
   }
 }
-const library = G.library();
+const library = G.library(), refining = G.refine(library.near);
+assert(!library.near.rock && !refining.next().done, 'finer models come later, in small steps');
+G.finish(refining);
 for (const [name, entry] of Object.entries(library)) {
-  if (name === 'animals') for (const kind of [1, 2, 3]) checkMesh('animal ' + kind, entry[kind].mesh);
+  if (name === 'animals' || name === 'animal') for (const kind of [1, 2, 3]) checkMesh(name + ' ' + kind, name === 'animal' ? entry[kind] : entry[kind].mesh);
   else if (name === 'far') for (const [far, meshes] of Object.entries(entry)) meshes.forEach((mesh, k) => { checkMesh('far ' + far, mesh); assert(mesh.count < library[far][k].count, 'far ' + far + ' is simpler'); });
+  else if (name === 'near') for (const [near, meshes] of Object.entries(entry)) for (const [k, mesh] of Object.entries(meshes)) { checkMesh('near ' + near, mesh); assert(mesh.count > library[near][k].count, 'near ' + near + ' is finer'); }
   else entry.forEach(mesh => checkMesh(name, mesh));
+}
+
+// -- clay: closed skins of the right size, bones that share a joint --------------
+const count = mesh => mesh.count / 3;
+function openEdges(mesh) {
+  const edges = new Map(), key = i => Array.from(mesh.vertices.subarray(i * G.STRIDE, i * G.STRIDE + 3), v => Math.round(v * 1e5)).join();
+  for (let i = 0; i < mesh.count; i += 3) for (const [a, b] of [[0, 1], [1, 2], [2, 0]]) { const from = key(i + a), to = key(i + b); edges.set(from + '|' + to, (edges.get(from + '|' + to) || 0) + 1); }
+  return [...edges].filter(([edge, n]) => edges.get(edge.split('|').reverse().join('|')) !== n).length;
+}
+const ball = new G.Clay(.02).ball([0, 1, 0], .3).carve(.05).build();
+assert.strictEqual(openEdges(ball), 0, 'no holes, and every face looks outwards');
+for (let i = 0; i < ball.vertices.length; i += G.STRIDE) {
+  const [x, y, z, nx, ny, nz] = ball.vertices.subarray(i, i + 6), r = Math.hypot(x, y - 1, z);
+  assert(Math.abs(r - .3) < .004 && (x * nx + (y - 1) * ny + z * nz) / r > .99);
+}
+const arm = new G.Clay(.02).limb([0, 0, 0], [.4, 0, 0], .08, .08, {bone: 2}).limb([.4, 0, 0], [.8, 0, 0], .08, .08, {bone: 5}), elbow = arm.touch(.4, .08, 0, .03), wrist = arm.touch(.8, .08, 0, .03);
+assert(Math.abs(elbow.share - .5) < .01 && wrist.bone === 5 && wrist.share > .99);
+assert.strictEqual(openEdges(arm.carve(.04).build()), 0);
+for (const kind of [1, 2, 3]) {
+  const mesh = library.near.animal[kind], {pivots, feet} = library.animals[kind], reach = [Infinity, -Infinity];
+  assert(pivots.length === G.BONES && feet.length === 4 && feet.every(foot => Math.abs(foot[1]) < .02));
+  assert(count(mesh) < 14000 && count(library.animal[kind]) < 2600, 'animal ' + kind + ' is not too heavy');
+  for (let i = 0; i < mesh.vertices.length; i += G.STRIDE) {
+    const part = mesh.vertices[i + 11];
+    assert(Number.isInteger(part) && (part & 15) < G.BONES && ((part >> 4) & 15) < G.BONES && part >> 8 <= 255);
+    reach[0] = Math.min(reach[0], mesh.vertices[i + 1]); reach[1] = Math.max(reach[1], mesh.vertices[i + 1]);
+  }
+  assert(Math.abs(reach[0]) < .02 && reach[1] > .5, 'animal ' + kind + ' stands on the ground');
+  // Hair on the body, none on the eyes and the nose.
+  const hair = Array.from({length: mesh.vertices.length / G.STRIDE}, (_, i) => mesh.vertices[i * G.STRIDE + 9]);
+  assert(Math.min(...hair) === 0 && Math.max(...hair) > .005 && Math.max(...hair) < .04, 'the hair of animal ' + kind);
+  // A leg is long enough for its foot, and its joint is not straight.
+  for (let leg = 0; leg < 4; leg++) { const [hip, knee, foot] = [pivots[4 + 2 * leg], pivots[5 + 2 * leg], feet[leg]], span = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]); assert(span(hip, knee) + span(knee, foot) > span(hip, foot) + .0005);
+    const bent = (foot[0] - hip[0]) * (knee[1] - hip[1]) - (foot[1] - hip[1]) * (knee[0] - hip[0]);
+    assert(Math.abs(bent) > .003, 'the shader cannot tell which way a straight leg of animal ' + kind + ' bends');
+  }
 }
 
 // -- worlds to look at ---------------------------------------------------------
@@ -124,6 +164,14 @@ const tracks = (a, b) => { const s = play(a, b).prints, out = []; for (let k = 0
 assert.deepStrictEqual(tracks(d => cell(d, 40, 5, 1, 7), d => cell(d, 41, 5, 1, 7)), [[40.5, 5.5, 41.5, 5.5, 0]], 'a cell slides through snow');
 assert.deepStrictEqual(tracks(d => { d.fauna[at(28, 8)] = 3; }, d => { d.fauna[at(29, 8)] = 3; }), [[28.5, 8.5, 29.5, 8.5, 3]], 'a wolf walks over sand');
 assert.deepStrictEqual(tracks(d => cell(d, 5, 5, 1, 7), d => cell(d, 6, 5, 1, 7)), []);
+// An animal that goes on walking does not stop between two steps; one that halts keeps its last step to settle.
+const walk = new G.Scene(W, H), herd = x => world(d => { d.fauna[at(x, 8)] = 2; d.blocks[at(x, 8)] = 0; }), step = () => Array.from(walk.animals[2].data.slice(0, 7));
+walk.update(herd(28), [], 0, true, orange); walk.update(herd(29), [], 1, true, orange);
+assert.deepStrictEqual([step()[4], step()[6]], [1, 0], 'the first step begins at a stand');
+walk.update(herd(30), [], 2, true, orange);
+assert.deepStrictEqual([step()[4], step()[6]], [2, 1]);
+const last = step(); walk.update(herd(30), [], 3, true, orange);
+assert.deepStrictEqual(step(), last);
 const still = new G.Scene(W, H);
 still.update(world(d => cell(d, 5, 5, 1, 7)), [], 0, false, orange); still.update(world(d => cell(d, 6, 5, 1, 7)), [], 1, false, orange);
 assert.strictEqual(still.poses.get(at(6, 5)).kind, REST, 'no movement when effects are off');
@@ -138,6 +186,15 @@ assert(camera.sees(20, 1, 15, 1) && !camera.sees(400, 1, 400, 1));
 const far = new G.Camera([W / 2, .4, H / 2], G.fitDistance(W, H, Math.PI / 4, .77, 800, 600), Math.PI / 4, .77, 800, 600);
 for (const [x, y] of [[0, 0], [W, 0], [0, H], [W, H]]) { const [px, py] = far.project(x, .4, y); assert(px >= 0 && px <= 800 && py >= 0 && py <= 600, 'the whole land fits'); }
 
+// -- only what the camera sees is drawn, and the list is kept while nothing changes --
+const crowd = {version: 1, count: 3, data: new Float32Array(48)};
+[[20, 15], [400, 400], [21, 14]].forEach(([x, y], k) => crowd.data.set([x, y, x, y, 0, 0, 0, k], k * 16));
+const viewer = {scene: {terrain}}, few = inView.call(viewer, 'crowd', crowd, camera, 1), version = few.version;
+assert.deepStrictEqual([few.count, few.data[7], few.data[16 + 7]], [2, 0, 2]);
+assert.strictEqual(inView.call(viewer, 'crowd', crowd, camera, 1).version, version);
+crowd.version++;
+assert(inView.call(viewer, 'crowd', crowd, camera, 1, (d, i) => d[i + 7] === 2).count === 1 && few.version > version);
+
 // -- grass: none from afar, never more than the quality allows, always around the view --
 assert.strictEqual(G.meadow(far, W, H, 200), null);
 const low = new G.Camera([20, 1, 15], 22, .8, .7, 800, 600), field = G.meadow(low, W, H, 200);
@@ -146,7 +203,8 @@ field.first.forEach((first, k) => { const from = first * G.TUFT, to = (first + f
 assert.strictEqual(G.meadow(low, W, H, 12).side, 12);
 assert.strictEqual(G.meadow(low, W, H, 0), null, 'the cheapest qualities have no blades');
 assert(G.QUALITY.every((q, k) => !k || (q.grass <= G.QUALITY[k - 1].grass && q.pixels <= G.QUALITY[k - 1].pixels)));
-assert(!G.QUALITY[G.QUALITY.length - 1].nooks, 'the cheapest quality has no extra passes');
+const cheapest = G.QUALITY[G.QUALITY.length - 1];
+assert(!cheapest.nooks && !cheapest.fur, 'the cheapest quality has no extra passes');
 
 // -- in the page -------------------------------------------------------------------
 function open(options = {}) {

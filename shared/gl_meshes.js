@@ -1,11 +1,12 @@
 /* Procedural models for the WebGL world. Load after world_view.js.
  *
- * Every model is generated here from a few shapes (blobs, tubes, blades), so
+ * Every model is generated here from a few shapes (blobs, tubes, blades), or in
+ * gl_animals.js and gl_nature.js, so
  * the game ships no model files. A mesh is a Float32Array of triangles with
  * STRIDE numbers per vertex:
  *   position xyz, normal xyz, colour rgb (linear light), tint, occlusion, part
  * tint: how much of the instance colour is used instead of the vertex colour.
- * occlusion: 1 = open, 0 = fully shaded. part: which limb of an animal moves.
+ * occlusion: 1 = open, 0 = fully shaded. part: the bones of an animal it hangs on (gl_sculpt.js).
  * x is world x, y is up, z is world y; one unit is one tile, and the origin is
  * the middle of the tile on the ground. Pure data: runs without a browser.
  */
@@ -14,7 +15,6 @@
   const V = root.CellWorldView;
   if (!V) return;
   const STRIDE = 12;
-  const PART = {body: 0, head: 1, frontLeft: 2, frontRight: 3, backLeft: 4, backRight: 5, tail: 6, ears: 7};
 
   const linear = c => c.map(v => Math.pow(v / 255, 2.2));
   const add = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
@@ -271,66 +271,6 @@
     return m.build();
   }
 
-  /* Animals face +x. pivots: the point each part turns around. */
-  function animal(kind) {
-    const m = new Mesh(), P = PART;
-    const coat = {1: linear([222, 206, 180]), 2: linear([184, 124, 78]), 3: linear([134, 133, 138])}[kind];
-    const pale = {1: linear([246, 238, 226]), 2: linear([236, 212, 180]), 3: linear([216, 212, 206])}[kind];
-    const dark = {1: linear([120, 96, 84]), 2: linear([86, 58, 42]), 3: linear([70, 70, 80])}[kind], ink = linear([24, 22, 26]);
-    const fur = (p, n) => (n[1] < -.35 ? pale : coat);
-    const leg = (x, z, top, r, part, foot) => m.tube([[x, top, z, r * 1.5], [x + .01, top * .45, z, r * .85], [x + .02, 0, z, r * .8]].reverse(), 5,
-      p => (p[1] < top * .3 ? foot : coat), {part, ao: .85});
-    const pair = fn => { fn(1); fn(-1); };
-    if (kind === 1) {
-      m.blob([-.05, .17, 0], [.19, .145, .135], fur, {rough: .05, seed: 3, ao: p => .6 + .4 * Math.min(1, p[1] / .2)});
-      m.blob([-.12, .19, 0], [.14, .15, .14], fur, {rough: .05, seed: 4});
-      m.blob([.15, .27, 0], [.105, .092, .085], coat, {part: P.head}).blob([.235, .25, 0], [.035, .03, .035], pale, {part: P.head, detail: 0});
-      m.blob([.268, .262, 0], [.012, .012, .014], linear([226, 140, 140]), {part: P.head, detail: 0});
-      pair(s => {
-        m.blob([.19, .295, s * .07], [.017, .02, .012], ink, {part: P.head, detail: 1, smooth: true});
-        m.blob([.1, .45, s * .04], [.032, .135, .022], coat, {part: P.ears, lean: .22}).blob([.114, .45, s * .044], [.02, .1, .018], linear([232, 176, 168]), {part: P.ears, lean: .22, detail: 0});
-        m.blob([.09, .045, s * .07], [.055, .04, .03], coat, {part: s > 0 ? P.frontRight : P.frontLeft, detail: 0});
-        m.blob([-.12, .05, s * .1], [.09, .05, .035], coat, {part: s > 0 ? P.backRight : P.backLeft, detail: 0});
-      });
-      m.blob([-.265, .21, 0], [.055, .055, .055], pale, {part: P.tail, rough: .15, detail: 1});
-      return {mesh: m.build(), pivots: [[0, 0, 0], [.1, .24, 0], [.09, .1, 0], [.09, .1, 0], [-.08, .12, 0], [-.08, .12, 0], [-.22, .2, 0], [.13, .34, 0]], hop: 1};
-    }
-    const deer = kind === 2, hip = deer ? .46 : .36, length = deer ? .27 : .28;
-    const wolf = (p, n) => (n[1] < -.3 ? pale : n[1] > .62 ? dark : coat);       // a dark saddle, a pale belly
-    m.blob([-.02, hip + .1, 0], [length, deer ? .14 : .13, .12], deer ? fur : wolf, {rough: .04, seed: 9, detail: 2, ao: p => .65 + .35 * Math.min(1, (p[1] - hip + .05) / .15)});
-    m.blob([.14, hip + .12, 0], [.13, .15, .12], deer ? fur : wolf, {rough: .05, seed: 10});
-    pair(s => {
-      leg(.17, s * .075, hip + .06, deer ? .024 : .031, s > 0 ? P.frontRight : P.frontLeft, deer ? dark : pale);
-      leg(-.2, s * .075, hip + .06, deer ? .027 : .034, s > 0 ? P.backRight : P.backLeft, deer ? dark : pale);
-    });
-    if (deer) {
-      m.tube([[.2, hip + .1, 0, .07], [.27, hip + .28, 0, .05], [.29, hip + .36, 0, .045]], 6, coat, {part: P.head});
-      m.blob([.33, hip + .4, 0], [.1, .062, .055], coat, {part: P.head, lean: -.25}).blob([.42, hip + .37, 0], [.03, .026, .03], ink, {part: P.head, detail: 0});
-      pair(s => {
-        m.blob([.34, hip + .425, s * .048], [.013, .017, .01], ink, {part: P.head, detail: 1, smooth: true});
-        m.blob([.25, hip + .47, s * .085], [.03, .045, .016], coat, {part: P.ears, lean: .3, detail: 0});
-        const a = [.28, hip + .45, s * .03], b = [.24, hip + .58, s * .1], c = [.27, hip + .7, s * .13], horn = linear([226, 206, 172]);
-        m.tube([[...a, .015], [...b, .012], [...c, 0]], 4, horn, {part: P.head});
-        m.tube([[...b, .011], [b[0] + .09, b[1] + .08, b[2] + s * .02, 0]], 4, horn, {part: P.head});
-        for (const [x, y] of [[-.1, .19], [0, .21], [-.17, .15], [.06, .18]]) m.blob([x, hip + y - .02, s * .085], [.02, .016, .035], pale, {detail: 0});
-      });
-      m.blob([-.3, hip + .14, 0], [.03, .055, .03], pale, {part: P.tail, detail: 0});
-      return {mesh: m.build(), pivots: [[0, 0, 0], [.2, hip + .12, 0], [.17, hip + .04, 0], [.17, hip + .04, 0], [-.2, hip + .04, 0], [-.2, hip + .04, 0], [-.28, hip + .17, 0], [.26, hip + .44, 0]], hop: 0};
-    }
-    // Haunches, a thick ruff around the neck, a wedge of a head and a bushy tail.
-    pair(s => m.blob([-.2, hip + .07, s * .07], [.095, .13, .055], coat, {rough: .05, seed: 16}).blob([.16, hip + .08, s * .07], [.075, .12, .05], coat, {rough: .05, seed: 17}));
-    m.blob([.19, hip + .18, 0], [.135, .155, .135], (p, n) => (n[0] > .45 && n[1] < .3 ? pale : wolf(p, n)), {rough: .16, seed: 12});
-    m.blob([.33, hip + .25, 0], [.105, .088, .095], (p, n) => (n[1] > .5 ? dark : coat), {part: P.head, rough: .04});
-    m.blob([.35, hip + .215, 0], [.085, .055, .09], pale, {part: P.head, rough: .08, seed: 18}).blob([.435, hip + .215, 0], [.078, .04, .042], (p, n) => (n[1] > .4 ? coat : pale), {part: P.head});
-    m.blob([.507, hip + .23, 0], [.02, .018, .022], ink, {part: P.head, detail: 0});
-    pair(s => {
-      m.blob([.402, hip + .272, s * .054], [.014, .014, .012], linear([250, 196, 80]), {part: P.head, detail: 1, smooth: true});
-      m.tube([[.29, hip + .30, s * .058, .042], [.275, hip + .44, s * .07, 0]], 4, dark, {part: P.ears}).tube([[.312, hip + .30, s * .058, .026], [.292, hip + .40, s * .066, 0]], 4, linear([206, 160, 150]), {part: P.ears});
-    });
-    m.blob([-.36, hip + .07, 0], [.12, .058, .058], (p, n) => (n[1] > .4 ? dark : coat), {part: P.tail, lean: .5, rough: .12, seed: 15}).blob([-.47, hip + .005, 0], [.1, .05, .05], p => (p[0] < -.51 ? dark : coat), {part: P.tail, lean: .7, rough: .14, seed: 19});
-    return {mesh: m.build(), pivots: [[0, 0, 0], [.2, hip + .16, 0], [.17, hip + .04, 0], [.17, hip + .04, 0], [-.2, hip + .04, 0], [-.2, hip + .04, 0], [-.27, hip + .12, 0], [.28, hip + .28, 0]], hop: 0};
-  }
-
   /* A crumb of land that floats beside the big one: turf on a hanging rock. */
   function islet(seed, bare = false) {
     const m = new Mesh(), next = random(seed), turf = linear([112, 142, 72]), soil = linear([112, 78, 52]), low = linear([92, 90, 98]), top = bare ? linear([150, 146, 142]) : turf;
@@ -359,17 +299,19 @@
     return m.build();
   }
 
-  /* Every model by name; animals carry pivots as well. */
+  /* Every model by name, and the skeletons of the animals (gl_animals.js).
+     far: with fewer faces, for a wide view. near: finer ones, once refine() in gl_nature.js has made them. */
   function library() {
+    const animals = V.GL.animals();
     return {
       conifer: [conifer(3), conifer(8), conifer(21)], broadleaf: [broadleaf(5), broadleaf(9), broadleaf(14, BIRCH)], palm: [palm()],
       rock: [rock(2), rock(6), rock(15)], dune: [dune(1), dune(4)], bush: [bush()], berries: [berries()], thorns: [thorns()],
       tuft: [tuft(1, 7), tuft(2, 8), tuft(3, 6), tuft(4, 6, linear([250, 246, 240]))],
       cell: [cell(6), cell(3)], horns: [horns()], eyes: [eyes()], droplet: [droplet()], disc: [disc()], strip: [strip()], islet: [islet(3), islet(8, true)],
-      animals: {1: animal(1), 2: animal(2), 3: animal(3)},
+      animal: Object.fromEntries(Object.entries(animals).map(([kind, {mesh}]) => [kind, mesh])), animals, near: {},
       far: {broadleaf: [broadleaf(5, BARK, 0), broadleaf(9, BARK, 0), broadleaf(14, BIRCH, 0)], rock: [rock(2, 0), rock(6, 0), rock(15, 0)],
             dune: [dune(1, 5), dune(4, 5)], bush: [bush(0)], berries: [berries(0)]},
     };
   }
-  V.GL = Object.assign(V.GL || {}, {STRIDE, PART, Mesh, library, linear, random});
+  V.GL = Object.assign(V.GL || {}, {STRIDE, Mesh, library, linear, random, sphere});
 })(typeof window === 'undefined' ? globalThis : window);

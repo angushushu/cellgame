@@ -206,6 +206,7 @@ void main() {
   vec3 p = vec3(aPos.x * iA.w, aPos.y * iB.x, aPos.z * iA.w) * size; mat2 r = turn(iA.z); p.xz = r * p.xz;
   float bend = iB.y * p.y * p.y, gust = sin(uTime * 1.7 + at.x * .35 + at.y * .22) * .6 + sin(uTime * 3.1 + at.x * .9 - at.y * .6) * .25 + .55;
   p.xz += uWind * bend * gust * uMotion;
+  p += aNormal * sin(uTime * 2.7 + dot(aPos, vec3(23., 17., 29.)) + at.x) * .013 * aSurface.z * uMotion * (.6 + .5 * gust);      // leaves tremble
   vec2 q = at + p.xz; vWorld = vec3(q.x, groundAt(at) + p.y, q.y);
   vNormal = normalize(vec3(r * (aNormal.xz / iA.w), aNormal.y / iB.x).xzy); vAo = aSurface.y;
   vColor = aColor * mix(vec3(1.), iC.rgb, aSurface.x); vExtra = vec4(iB.z, iB.w, iC.a, iB.y); gl_Position = uView * vec4(vWorld, 1.);
@@ -214,6 +215,10 @@ void main() {
 in vec3 vWorld; in vec3 vNormal; in vec3 vColor; in vec4 vExtra; in float vAo; layout(location=0) out vec4 color;
 void main() {
   vec3 n = normalize(vNormal), base = vColor * (.88 + .24 * texture(uNoise, vWorld.xz * .5 + vWorld.y * .3).r);
+  if (vExtra.w <= 0.) {      // stone and wood: brushed along the face, chipped here and there
+    vec3 side = abs(n); vec2 face = side.y > max(side.x, side.z) ? vWorld.xz : side.x > side.z ? vWorld.zy : vWorld.xy; vec4 a = texture(uNoise, face * vec2(.35, .9)), b = texture(uNoise, face * 1.3 + 3.);
+    base *= .86 + .22 * a.g + .14 * b.r; n = normalize(n + vec3(a.r - .5, b.g - .5, a.b - .5) * .30);
+  }
   float cap = smoothstep(.25, .6, n.y + (texture(uNoise, vWorld.xz * .9).g - .5) * .5) * vExtra.y; base = mix(base, vec3(.86, .90, .96), cap);
   float sun = shadowAt(vWorld, n) * clouds(vWorld.xz); vec3 toEye = normalize(uEye - vWorld);
   vec3 c = lit(base, n, vAo, sun * mix(1., vAo, .5), vExtra.w > 0. ? .45 : .1);
@@ -307,25 +312,118 @@ void main() {
 }`;
 
   /* Animals. iA = from x, from z, to x, to z; iB = start, span, kind, phase; iC = yaw before, yaw now, fresh, size. */
+  /* Animals. iA = from x, z, to x, z; iB = start, span, no pause since the last step, phase;
+     iC = facing before, facing, fresh, size. A model hangs on 15 bones (gl_animals.js). While
+     it walks, each foot stays where it was set down until its turn comes to be lifted; the
+     two bones of the leg are bent to reach it, on slopes as well. */
   const ANIMAL_VS = HEAD + MESH_IN + GROUND + CLOCK + `
-uniform mat4 uView; uniform vec3 uPivot[8]; uniform float uHop; out vec3 vWorld; out vec3 vNormal; out vec3 vColor; out vec4 vExtra; out float vAo;
-void main() {
-  float t = progress(iB.x, iB.y), going = step(.01, distance(iA.xy, iA.zw)) * step(t, .999), rest = 1. - going, time = uTime * uMotion + iB.w * 7.;
-  vec3 p = aPos, n = aNormal; int part = int(aSurface.z + .5); vec3 pivot = uPivot[part]; float swing = 0., stride = sin(t * 12.566 * (1. + uHop * .5) + iB.w);
-  float graze = smoothstep(.25, .6, sin(time * .37 + iB.w * 5.)) * rest;
-  if (part >= 2 && part <= 5) swing = going * .62 * stride * ((part == 2 || part == 5) ? 1. : -1.) * (uHop > .5 ? ((part < 4) ? 1. : -1.) * ((part == 2 || part == 5) ? 1. : -1.) : 1.);
-  else if (part == 1 || part == 7) {
-    // Ears twitch around their own root, then follow the head.
-    if (part == 7) { mat2 flick = turn(.22 * step(.94, fract(time * .23)) * sin(time * 40.)); p.xy = pivot.xy + flick * (p.xy - pivot.xy); n.xy = flick * n.xy; }
-    swing = -graze * .95 + sin(time * .8) * .05; pivot = uPivot[1];
+uniform mat4 uView; uniform vec3 uPivot[15]; uniform vec3 uFoot[4]; uniform float uStride, uKind, uShell;
+out vec3 vWorld; out vec3 vNormal; out vec3 vColor; out vec3 vBody; out vec2 vExtra; out float vFur;
+float dice(float a) { return fract(sin(a * 12.9898 + iB.w * 78.233) * 43758.5453); }
+float hump(float low, float high, float t) { return smoothstep(low, mix(low, high, .3), t) * (1. - smoothstep(mix(low, high, .7), high, t)); }
+vec2 shift; float bodyTurn = 0., chestTurn = 0., neckTurn = 0., headTurn = 0., look = 0., tailTurn = 0., wag = 0., earTurn = 0., sitting = 0.;
+float going, cycle, stride, trot; vec2 at; mat2 yaw;
+void swing(inout vec3 p, inout vec3 n, vec3 pivot, float pitch, float side) {
+  mat2 a = turn(pitch), b = turn(side); p -= pivot; p.xy = a * p.xy; n.xy = a * n.xy; p.xz = b * p.xz; n.xz = b * n.xz; p += pivot;
+}
+vec2 bodyPlace(vec2 p) { return turn(bodyTurn) * (p - uPivot[0].xy) + uPivot[0].xy + shift; }
+vec2 bodyBack(vec2 p) { return turn(-bodyTurn) * (p - shift - uPivot[0].xy) + uPivot[0].xy; }
+vec2 chestPlace(vec2 p) { return bodyPlace(turn(chestTurn) * (p - uPivot[1].xy) + uPivot[1].xy); }
+vec2 chestBack(vec2 p) { return turn(-chestTurn) * (bodyBack(p) - uPivot[1].xy) + uPivot[1].xy; }
+/* Where a sole is now, seen from the middle of the animal on level ground. */
+vec2 sole(int i) {
+  vec2 foot = uFoot[i].xy, step_;
+  if (uKind < 1.5) {
+    float up = i < 2 ? .16 : .34, u = clamp((cycle - up) / (i < 2 ? .58 : .54), 0., 1.);
+    step_ = vec2(stride * (glide(u) - smoothstep(.22, .9, cycle)), .15 * sin(3.14159 * u));
+  } else {
+    float turn_ = i == 0 ? mix(.25, .5, trot) : i == 1 ? mix(.75, 1., trot) : i == 2 ? 0. : .5, f = fract(cycle + turn_), down = mix(.62, .5, trot), reach = stride * down * .5;
+    float u = clamp((f - down) / (1. - down), 0., 1.);
+    step_ = f < down ? vec2(mix(reach, -reach, f / down), 0.) : vec2(mix(-reach, reach, glide(u)), sin(3.14159 * u) * mix(.07, .11, trot));
   }
-  else if (part == 6) swing = sin(time * (rest > .5 ? 2.2 : 9.)) * .16;
-  p -= pivot; mat2 r = turn(swing); p.xy = r * p.xy; n.xy = r * n.xy;
-  if (part == 6) { mat2 w = turn(sin(time * 5.) * .3); p.xz = w * p.xz; } p += pivot;
-  float leap = going * (uHop > .5 ? abs(sin(t * 9.4248)) * .2 : abs(sin(t * 12.566)) * .035); mat2 lean = turn(going * uHop * cos(t * 18.85) * .22); p.xy = lean * p.xy; n.xy = lean * n.xy;
-  float delta = iC.y - iC.x; delta -= 6.28318 * floor(delta / 6.28318 + .5); mat2 yaw = turn(iC.x + delta * glide(min(1., t * 2.5)));
-  p.xz = yaw * p.xz; n.xz = yaw * n.xz; p *= iC.w; vec2 at = mix(iA.xy, iA.zw, t); vWorld = vec3(at.x, groundAt(at) - .02 + leap, at.y) + p;
-  vNormal = n; vColor = aColor; vAo = aSurface.y; vExtra = vec4(iC.z, 0., 0., 0.); gl_Position = uView * vec4(vWorld, 1.);
+  foot += step_ * going;
+  foot.y += (groundAt(at + yaw * vec2(foot.x, uFoot[i].z) * iC.w) - groundAt(at)) / iC.w;
+  return i < 2 ? mix(foot, chestPlace(uFoot[i].xy + vec2(.02, .03)), sitting) : foot;
+}
+void bend(int b, inout vec3 p, inout vec3 n) {
+  int i = (b - 4) / 2; vec3 hip = uPivot[4 + 2 * i], knee = uPivot[5 + 2 * i]; vec2 foot = uFoot[i].xy, goal = i < 2 ? chestBack(sole(i)) : bodyBack(sole(i));
+  vec2 upper = knee.xy - hip.xy, lower = foot - knee.xy, rest = foot - hip.xy, to = goal - hip.xy; float a = length(upper), c = length(lower), far = clamp(length(to), abs(a - c) + .004, a + c - .002);
+  float side = sign(rest.x * upper.y - rest.y * upper.x), open = acos(clamp((a * a + far * far - c * c) / (2. * a * far), -1., 1.));
+  float first = atan(to.y, to.x) + side * open - atan(upper.y, upper.x); mat2 r = turn(first); vec2 joint = hip.xy + r * upper;
+  if ((b & 1) == 1) { vec2 reach = hip.xy + normalize(to) * far - joint; r = turn(atan(reach.y, reach.x) - atan(lower.y, lower.x)); p.xy = joint + r * (p.xy - knee.xy); }
+  else p.xy = hip.xy + r * (p.xy - hip.xy);
+  n.xy = r * n.xy;
+}
+void pose(int b, inout vec3 p, inout vec3 n) {
+  if (b == 13) { float side = p.z > 0. ? 1. : -1., twitch = step(.9, dice(floor(iB.w * 9. + uTime * uMotion * 1.3) + side)) * sin(uTime * 34.) * .22; swing(p, n, uPivot[13], earTurn + twitch, 0.); b = 3; }
+  if (b == 3) { swing(p, n, uPivot[3], headTurn, look * .6); b = 2; }
+  if (b == 2) { swing(p, n, uPivot[2], neckTurn, look * .5); b = 1; }
+  if (b == 14) { swing(p, n, uPivot[14], tailTurn * .5, wag * 1.2); b = 12; }
+  if (b == 12) { swing(p, n, uPivot[12], tailTurn, wag); b = 0; }
+  if (b >= 4) { bend(b, p, n); b = b < 8 ? 1 : 0; }
+  if (b == 1) swing(p, n, uPivot[1], chestTurn, 0.);
+  swing(p, n, uPivot[0], bodyTurn, 0.); p.xy += shift;
+}
+void main() {
+  float size = iC.w, far = distance(iA.xy, iA.zw), t = progress(iB.x, iB.y), after = uTime - iB.x - iB.y, time = uTime * uMotion + iB.w * 37.;
+  going = step(.01, far) * uMotion * max(iB.z, smoothstep(0., .18, uTime - iB.x)) * (1. - smoothstep(.1, .42, after));
+  bool hops = uKind < 1.5, wolf = uKind > 2.5; trot = smoothstep(1.3, 2.3, far / max(iB.y, .01));      // the faster, the longer the steps
+  float cycles = max(1., floor(far / (uStride * (hops ? 1. : mix(1., 1.7, trot)) * size) + .7)); stride = far / (cycles * size); cycle = fract(cycles * t);
+  float gone = hops ? (floor(cycles * t) + smoothstep(.22, .9, cycle)) / cycles : t; at = mix(iA.xy, iA.zw, gone);
+  float delta = iC.y - iC.x; delta -= 6.28318 * floor(delta / 6.28318 + .5); yaw = turn(iC.x + delta * glide(min(1., t * 2.5)));
+  // The slope under the four feet tips the body.
+  vec2 ahead = yaw * vec2(.2, 0.) * size; float slope = atan(groundAt(at + ahead) - groundAt(at - ahead), .4 * size);
+  // Resting: every few seconds something else to do.
+  float slot = time / 6., choice = dice(floor(slot)), u = fract(slot), rest = 1. - going;
+  // Heads go down only after a halt, and come up as the walk begins.
+  float calm = far < .01 || uMotion < .5 ? 1. : after > 0. ? smoothstep(.3, 1.5, after) : (1. - iB.z) * (1. - smoothstep(0., .4, uTime - iB.x)), act = hump(0., 1., u) * calm;
+  float graze = act * step(choice, wolf ? .25 : .5), gaze = act * step(.5, choice) * step(choice, .82), proud = act * step(.82, choice);
+  shift = vec2(0.); bodyTurn = slope * .7; look = gaze * sin(u * 9.4) * 1.1; wag = sin(time * 1.6) * .12; tailTurn = sin(time * .9) * .06;
+  if (hops) {
+    float air = clamp((cycle - .28) / .56, 0., 1.), low = hump(.02, .36, cycle) + .7 * hump(.8, 1., cycle), fly = sin(3.14159 * air);
+    shift.y = going * (4. * air * (1. - air) * .2 - .03 * low); bodyTurn += going * .40 * cos(3.14159 * air) * hump(.18, .98, cycle); chestTurn = going * (.22 * fly - .22 * low); headTurn = going * -.2 * cos(3.14159 * air) * hump(.18, .98, cycle);
+    earTurn = going * (.75 * fly - .1) + .25 * graze; sitting = smoothstep(.1, .9, proud); bodyTurn += .82 * sitting; chestTurn += .1 * sitting; neckTurn = -.42 * sitting - .55 * graze; headTurn += -.36 * sitting - .25 * graze + graze * sin(time * 9.) * .05;
+    look += sitting * sin(u * 12.) * .5; tailTurn = 0.; wag = 0.;
+  } else {
+    float beat = cycle * 12.566; shift.y = going * (mix(-.026, -.016, trot) + mix(.004, .026, trot) * cos(beat - .6)); bodyTurn += going * mix(.018, .035, trot) * sin(beat); chestTurn = -going * mix(.02, .05, trot) * sin(beat + .5);
+    neckTurn = going * (.05 * sin(beat + 1.2) - (wolf ? .22 : .06)) + graze * (wolf ? -.85 : -1.42) + (wolf ? .34 : .12) * proud; headTurn = going * (.04 * sin(beat) + (wolf ? .2 : .04)) + graze * ((wolf ? .1 : .18) + sin(time * 5.) * .06) + (wolf ? .55 : -.06) * proud - slope * .5;
+    chestTurn -= graze * .1; look *= 1. - graze; earTurn = going * trot * .35 + (wolf ? .3 : 0.) * proud;
+    if (wolf) { wag = sin(time * 1.9) * .16 + going * sin(cycle * 6.2832) * .22; tailTurn = -going * (.15 + .35 * trot) + sin(time * .8) * .05; }
+    else { float flick = step(.72, dice(floor(time * .7))) * sin(time * 22.) * .35; wag = flick * rest; tailTurn = -going * trot * 1.5; }
+  }
+  int skin = int(aSurface.z + .5), one = skin & 15, two = (skin >> 4) & 15; float share = float(skin >> 8) / 255.;
+  // A shell of fur: the skin moved outwards, the hair combed back and down.
+  vec3 breath = aNormal * (one < 2 ? .0035 * sin(time * 2.3) : 0.) + (aNormal + vec3(-.75, -.45, 0.) * uShell) * aSurface.x * uShell, p = aPos + breath, n = aNormal; pose(one, p, n);
+  if (two != one && share < .996) { vec3 q = aPos + breath, m = aNormal; pose(two, q, m); p = mix(q, p, share); n = normalize(mix(m, n, share)); }
+  p.xz = yaw * p.xz; n.xz = yaw * n.xz; vWorld = vec3(at.x, groundAt(at) - .008, at.y) + p * size;
+  vNormal = n; vColor = aColor; vBody = aPos; vExtra = vec2(iC.z, aSurface.y); vFur = aSurface.x; gl_Position = uView * vec4(vWorld, 1.);
+}`;
+  /* Fur: short strokes that lie along the body, soft light that wraps around, a bright fringe.
+     On a shell (uShell 0..1 is how far out) only the hairs that are this long are left. */
+  const ANIMAL_FS = HEAD + LIGHT + MEMORY + `
+in vec3 vWorld; in vec3 vNormal; in vec3 vColor; in vec3 vBody; in vec2 vExtra; in float vFur; uniform float uKind; uniform float uShell; layout(location=0) out vec4 color;
+/* How much of a hair there is here (x) and its shade (y). The grid of hairs is turned and bent, so that no rows show. */
+vec2 hairs() {
+  vec3 q = mat3(.62, .55, -.56, -.23, .81, .54, .75, -.20, .63) * vBody; q = (q + .006 * sin(q.yzx * 61. + q.zxy * 37.)) * 96.; vec3 cell = floor(q), flat_ = normalize(cross(dFdx(q), dFdy(q))), r = fract(sin(vec3(dot(cell, vec3(12.7, 31.1, 7.3)), dot(cell, vec3(26.9, 18.3, 11.9)), dot(cell, vec3(5.3, 23.7, 41.1)))) * 4375.5);
+  vec3 off = q - cell - .5 - (r - .5) * .7; off -= flat_ * dot(off, flat_); float wide = .62 * (1. - uShell / (.45 + .55 * r.x)), blur = length(fwidth(q)) * .6;
+  return vec2(clamp((wide - length(off)) / max(blur, .02) + .5, 0., 1.) * step(.001, vFur), r.y);
+}
+/* Rows of pale dots on the flanks of a deer. */
+float dots() {
+  if (abs(uKind - 2.) > .5) return 0.;
+  vec2 q = vec2(vBody.x + .3, vBody.y - .545) / vec2(.066, .045); float row = floor(q.y); q.x += row * .5 + sin(row * 4.7) * .12; vec2 id = vec2(floor(q.x), row), jolt = fract(sin(vec2(dot(id, vec2(12.7, 31.1)), dot(id, vec2(26.9, 18.3)))) * 437.5) - .5;
+  float d = length((fract(q) - .5 - jolt * .3) * vec2(.066, .045)), soft_ = max(fwidth(vBody.x) + fwidth(vBody.y), .003);
+  return (1. - smoothstep(.0125 - soft_, .0125 + soft_, d)) * step(0., row) * step(row, 2.) * smoothstep(-.29, -.26, vBody.x) * smoothstep(.17, .14, vBody.x) * smoothstep(.025, .045, abs(vBody.z));
+}
+void main() {
+  vec3 n = normalize(vNormal), toEye = normalize(uEye - vWorld); float stroke = texture(uNoise, vec2(vBody.x * .9 + vBody.y * .35, vBody.y * 2.3 + vBody.z * 2.1)).a * .6 + texture(uNoise, vBody.xy * 1.7 + vBody.z).g * .4;
+  vec3 base = mix(vColor, vec3(.86, .74, .56), dots() * .92) * (.80 + .40 * stroke); float sun = shadowAt(vWorld, n) * clouds(vWorld.xz), edge = pow(1. - max(0., dot(n, toEye)), 3.); vec2 hair = uShell > 0. ? hairs() : vec2(1., .5);
+  if (hair.x < .1) discard;
+  base *= vFur > .001 ? mix(.80, 1.14, uShell) * (.88 + .24 * hair.y) : 1.;      // dark between the hairs, bright at the tips
+  vec3 c = lit(base, n, vExtra.y, sun * mix(1., vExtra.y, .6), .28);
+  c += (base * .6 + .06) * edge * (uSkyColor * .35 * vExtra.y + uSunColor * sun * .5 * max(0., dot(n, uSun) + .35)) + step(1.5, vColor.r) * .4;
+  c += pow(max(0., dot(n, normalize(uSun + toEye))), 60.) * uSunColor * sun * .5 * (1. - smoothstep(.02, .05, max(vColor.r, vColor.b)));      // wet eyes and noses
+  color = vec4(hazy(remembered(c, vExtra.x), vWorld), hair.x);
 }`;
 
   const SHADOW_FS = HEAD + `void main() {}`;
@@ -457,7 +555,7 @@ void main() {
 
   V.GL.SHADERS = {
     ground: [GROUND_VS, GROUND_FS], cloud: [CLOUD_VS, CLOUD_FS], blade: [BLADE_VS, BLADE_FS], cliff: [CLIFF_VS, CLIFF_FS], prop: [PROP_VS, PROP_FS], cell: [CELL_VS, CELL_FS], ghost: [CELL_VS, GHOST_FS],
-    rider: [RIDER_VS, PROP_FS], animal: [ANIMAL_VS, PROP_FS], propShadow: [PROP_VS, SHADOW_FS], cellShadow: [CELL_VS, SHADOW_FS], animalShadow: [ANIMAL_VS, SHADOW_FS],
+    rider: [RIDER_VS, PROP_FS], animal: [ANIMAL_VS, ANIMAL_FS], propShadow: [PROP_VS, SHADOW_FS], cellShadow: [CELL_VS, SHADOW_FS], animalShadow: [ANIMAL_VS, SHADOW_FS],
     contact: [CONTACT_VS, CONTACT_FS], print: [PRINT_VS, PRINT_FS], particle: [PARTICLE_VS, PARTICLE_FS], ring: [RING_VS, RING_FS], air: [AIR_VS, AIR_FS],
     islet: [ISLET_VS, PROP_FS], nook: [SCREEN_VS, NOOK_FS], down: [SCREEN_VS, DOWN_FS], up: [SCREEN_VS, UP_FS], composite: [SCREEN_VS, COMPOSITE_FS],
   };
