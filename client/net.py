@@ -81,7 +81,7 @@ class ClientState:
     """Thread-safe state shared between the asyncio game client and the
     local console HTTP server."""
 
-    def __init__(self):
+    def __init__(self, *, allow_code=True):
         self.lock = threading.Lock()
         self.map_changed = threading.Condition(self.lock)
         # Counts the versions of the map; starts high, so a restarted client never repeats one.
@@ -116,7 +116,7 @@ class ClientState:
         self.last_exec_ms = None
         self.last_exec_error = None
         self.organism_stats = {}
-        self.orders = OrderBook()   # selection and real-time orders
+        self.orders = OrderBook(allow_code=allow_code)   # selection and real-time orders
         self.visual_events = []
         self.visual_seq = 0
         self.chat_messages = []

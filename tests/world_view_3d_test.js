@@ -303,6 +303,19 @@ view.canvas.handlers.pointerup({});
 assert(Math.abs(view.gl3.yaw - Math.PI / 4 - .5) < 1e-9 && !view.turning);
 view.reset();
 assert.strictEqual(view.gl3.yaw, Math.PI / 4);
+// Two fingers zoom and turn, and the land stays under both of them.
+view.centerX = W / 2; view.centerY = H / 2; view.setZoom(4); view.render();
+const box = {left: 0, top: 0, width: 800, height: 600}, fingers = (x, y, wide, angle) => ({x, y, wide, angle}), tips = f => [-1, 1].map(s => [f.x + s * Math.cos(f.angle) * f.wide / 2, f.y + s * Math.sin(f.angle) * f.wide / 2]);
+const start = fingers(400, 300, 100, 0), end = fingers(430, 320, 150, .4), caught = tips(start).map(([x, y]) => view.screenToWorld(x / 800, y / 600));
+view.pinch(start, end, .4, box);
+assert.strictEqual(view.zoom, 6);
+tips(end).forEach(([x, y], k) => { const p = view.screenToWorld(x / 800, y / 600); assert(Math.hypot(p.x - caught[k].x, p.y - caught[k].y) < .6, `finger ${k} slips by ${Math.hypot(p.x - caught[k].x, p.y - caught[k].y)}`); });
+view.reset();
+// A touch screen starts with fewer pixels and no fur.
+global.matchMedia = query => ({matches: query === '(pointer: coarse)'});
+assert.strictEqual(open().gl3.renderer.quality, 2);
+delete global.matchMedia;
+assert(!open().gl3.renderer.quality);
 // Marks laid over the map follow a cell on its way.
 view = open();
 let marks = [];

@@ -20,6 +20,7 @@
   const FIT_LEVEL = 3;              // about the mean height of the land, for the view of the whole map
   const PICK_HEIGHT = .2;           // pointer picks tiles slightly above the ground
   const SLOW_FRAME = 30, SLOW_FRAMES = 45, HOPELESS_FRAME = 90;   // ms, frames in a row, ms
+  const PHONE_QUALITY = 2;      // where a touch screen starts: small, and it runs on a battery
 
   const add = (a, b, k) => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -92,6 +93,7 @@
     try {
       const canvas = root.document.createElement('canvas'), renderer = new Renderer(canvas);
       if (renderer.software && wish !== 'gl') return null;       // a processor pretending to be a graphics card
+      if (root.matchMedia && root.matchMedia('(pointer: coarse)').matches) renderer.quality = PHONE_QUALITY;
       canvas.addEventListener('webglcontextlost', event => { event.preventDefault(); this.leave3d(); });
       canvas.addEventListener('webglcontextrestored', () => { this.gl3 = undefined; if (this.data) this.update(this.data); });
       this.gl3 = {renderer, scene: null, data: null, yaw: YAW, tilt: 0, view: null, camera: null, times: [], drawn: 0, slow: 0, started: this.now()};
@@ -108,7 +110,7 @@
     if (this.data) this.update(this.data);
   };
 
-  const canvasView = {render: P.renderIso, ground: P.updateIsoGround, toWorld: P.isoScreenToWorld, refresh: P.refreshTheme, wheel: P.wheel, dragTo: P.dragTo, addEffects: P.addEffects, alongScreen: P.alongScreen, reset: P.reset};
+  const canvasView = {render: P.renderIso, ground: P.updateIsoGround, toWorld: P.isoScreenToWorld, refresh: P.refreshTheme, wheel: P.wheel, pinch: P.pinch, dragTo: P.dragTo, addEffects: P.addEffects, alongScreen: P.alongScreen, reset: P.reset};
   P.paintsItself = function () { return this.is3d(); };
   P.alwaysMoving = function () { return this.is3d(); };
   P.addEffects = function (events) { if (this.is3d()) this.scheduleFrame(); else canvasView.addEffects.call(this, events); };
@@ -183,6 +185,14 @@
     const zoom = Math.max(1, Math.min(16, this.zoom * Math.pow(2, step)));
     this.zoom = Math.abs(zoom - 1) < .03 ? 1 : zoom;
     this.hold(land, px, py, () => this.goal3d());
+    this.setZoom(this.zoom);
+  };
+  P.pinch = function (from, to, turn, rect) {
+    if (!this.is3d()) { canvasView.pinch.call(this, from, to, turn, rect); return; }
+    const place = p => [(p.x - rect.left) / rect.width * this.canvas.width, (p.y - rect.top) / rect.height * this.canvas.height];
+    const land = this.pick3d(this.cameraAt(this.goal3d()), ...place(from));
+    this.zoom = Math.max(1, Math.min(16, this.zoom * to.wide / from.wide)); this.gl3.yaw -= turn;
+    this.hold(land, ...place(to), () => this.goal3d());
     this.setZoom(this.zoom);
   };
   /* Move the view until this point of the land is under a canvas pixel. Repeated,

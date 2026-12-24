@@ -124,6 +124,7 @@
         event.preventDefault();
         this.wheel(event);
       }, {passive: false});
+      this.listenFingers(canvas);
       canvas.addEventListener('pointerdown', event => {
         const turning = this.canTurn() && (event.button === 1 || (event.button === 0 && event.shiftKey));
         if (event.button !== 0 && !turning) return;   // the right button belongs to the lab's lasso
@@ -175,6 +176,47 @@
         }
         event.preventDefault();
       });
+    }
+    /* Two fingers zoom the map and, where it can turn, turn it. */
+    listenFingers(canvas) {
+      const down = new Map(), spread = () => {
+        const [a, b] = down.values();
+        return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, wide: Math.max(20, Math.hypot(b.x - a.x, b.y - a.y)), angle: Math.atan2(b.y - a.y, b.x - a.x)};
+      };
+      let last = null, twist = 0;
+      canvas.addEventListener('pointerdown', event => {
+        if (event.pointerType !== 'touch') return;
+        down.set(event.pointerId, {x: event.clientX, y: event.clientY});
+        if (down.size < 2) return;
+        event.stopImmediatePropagation(); canvas.setPointerCapture(event.pointerId);
+        this.drag = this.turning = null; twist = 0; last = down.size === 2 ? spread() : null;
+      });
+      canvas.addEventListener('pointermove', event => {
+        const finger = down.get(event.pointerId);
+        if (!finger) return;
+        finger.x = event.clientX; finger.y = event.clientY;
+        if (!last) return;
+        event.stopImmediatePropagation();
+        if (!this.data) return;
+        const now = spread(), turn = Math.atan2(Math.sin(now.angle - last.angle), Math.cos(now.angle - last.angle)), loose = Math.abs(twist) > .12;
+        twist += turn;      // a small twist is only an unsteady hand
+        this.pinch(last, now, this.canTurn() && loose ? turn : 0, canvas.getBoundingClientRect()); last = now;
+      });
+      const lift = event => {
+        if (!down.delete(event.pointerId)) return;
+        last = down.size === 2 ? spread() : null;
+        if (down.size !== 1) return;
+        const [rest] = down.values();      // the finger that stays goes on dragging
+        this.drag = {x: rest.x, y: rest.y, cx: this.centerX, cy: this.centerY}; event.stopImmediatePropagation();
+      };
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, lift);
+    }
+    /* Zoom and turn so that the land between the fingers stays between them. */
+    pinch(from, to, turn, rect) {
+      const land = p => this.screenToWorld((p.x - rect.left) / rect.width, (p.y - rect.top) / rect.height), before = land(from);
+      this.zoom = Math.max(1, Math.min(16, this.zoom * to.wide / from.wide));
+      const after = land(to);
+      this.centerX += before.x - after.x; this.centerY += before.y - after.y; this.setZoom(this.zoom);
     }
     setHoverHandler(handler) { this.hoverHandler = handler; }
     /* fn(ctx, toCanvas, tile) runs after every frame; toCanvas(x, y) gives the
