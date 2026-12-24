@@ -16,6 +16,8 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+from cellgame.shared.console import use_utf8_output
+
 PY = sys.executable
 WS, HTTP = 18820, 18120
 
@@ -45,6 +47,7 @@ def wait_http(url, timeout=20):
 
 
 def main():
+    use_utf8_output()  # the client's error messages are Chinese
     server = subprocess.Popen(
         [PY, "-m", "server.main", "--port", str(WS), "--http-port", str(HTTP),
          "--tick-ms", "1000"], cwd=ROOT,
