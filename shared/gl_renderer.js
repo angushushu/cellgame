@@ -11,9 +11,10 @@
   const {CHUNK, PROP_FLOATS, SOLID, PLANTS, STRIDE, FLOATS, SHADERS, hash} = V.GL;
   /* From the finest to the cheapest; the view steps down when frames take too long.
      pixels limits the image, which is then stretched over the canvas; grass is
-     the number of tufts along one side of the field around the camera. */
+     the number of tufts along one side of the field around the camera, fur the
+     number of shells over an animal that is close. */
   const QUALITY = [
-    {pixels: 3.7e6, samples: 4, shadow: 2048, bloom: 5, air: 420, grass: 210, nooks: true}, {pixels: 2.2e6, samples: 4, shadow: 2048, bloom: 5, air: 420, grass: 150, nooks: true},
+    {pixels: 3.7e6, samples: 4, shadow: 2048, bloom: 5, air: 420, grass: 210, nooks: true, fur: 7}, {pixels: 2.2e6, samples: 4, shadow: 2048, bloom: 5, air: 420, grass: 150, nooks: true, fur: 5},
     {pixels: 1.3e6, samples: 4, shadow: 1024, bloom: 4, air: 260, grass: 100, nooks: true}, {pixels: 1.1e6, samples: 0, shadow: 1024, bloom: 0, air: 0, grass: 0},
     {pixels: .55e6, samples: 0, shadow: 512, bloom: 0, air: 0, grass: 0},
   ];
@@ -50,7 +51,7 @@
       // Start every program first, so the driver can compile them side by side.
       const started = Object.entries(SHADERS).map(([name, sources]) => [name, this.compile(sources)]);
       for (const [name, job] of started) this.programs[name] = this.link(name, job);
-      this.library = V.GL.library(); this.meshes = {};
+      this.library = V.GL.library(); this.making = V.GL.refine(this.library.near); this.meshes = {};
       this.empty = gl.createVertexArray();
       this.noise(); this.shadowMap(QUALITY[0].shadow); this.buildAir();
     }
@@ -123,10 +124,20 @@
       }
       this.texture('uNoise', N, N, out, {internal: gl.RGBA8, format: gl.RGBA, type: gl.UNSIGNED_BYTE, linear: true, repeat: true});
     }
+    /* Go on making the finer models for a few milliseconds. */
+    refine(ms) {
+      const end = performance.now() + ms;
+      while (this.making && performance.now() < end) if (this.making.next().done) this.making = null;
+    }
+    /* The name of a model with fewer ('~') or more ('^') faces, where there is one. */
+    model(name, look) {
+      const [, kind, number] = name.match(/^([a-z]+)(\d+)$/), all = {'~': this.library.far, '^': this.library.near}[look];
+      return all && all[kind] && all[kind][number] ? name + look : name;
+    }
     mesh(name) {
       if (this.meshes[name]) return this.meshes[name];
-      const gl = this.gl, [, kind, number, far] = name.match(/^([a-z]+)(\d+)(~?)$/);
-      const source = kind === 'animal' ? this.library.animals[number].mesh : (far ? this.library.far : this.library)[kind][Number(number)];
+      const gl = this.gl, [, kind, number, look] = name.match(/^([a-z]+)(\d+)([~^]?)$/);
+      const source = ({'~': this.library.far, '^': this.library.near}[look] || this.library)[kind][number];
       const buffer = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buffer); gl.bufferData(gl.ARRAY_BUFFER, source.vertices, gl.STATIC_DRAW);
       return (this.meshes[name] = {buffer, count: source.count});
     }
@@ -282,37 +293,63 @@
       const center = [cx, .5, cy], snap = v => Math.round(v / (2 * radius) * size) / size * 2 * radius, x = snap(dot(center, right)), y = snap(dot(center, up)), z = dot(center, forward), far = radius * 1.6 + 8;
       return new Float32Array([right[0] / radius, up[0] / radius, forward[0] / far, 0, right[1] / radius, up[1] / radius, forward[1] / far, 0, right[2] / radius, up[2] / radius, forward[2] / far, 0, -x / radius, -y / radius, -z / far, 1]);
     }
-    /* Draw plants and blocks; far models have fewer faces. */
-    props(names, runs, far) {
+    /* Draw plants and blocks. look: '~' models with fewer faces, '^' models with more, where there are any. */
+    props(names, runs, look = '') {
       const s = this.scene.props;
       for (const name of names) {
         const batch = s.batches[name];
         if (!batch.count) continue;
-        const model = far && this.library.far[name.slice(0, -1)] ? name + '~' : name, pair = this.pair(model, model, this.instances(name, batch, batch.count));
+        const model = this.model(name, look), pair = this.pair(model, model, this.instances(name, batch, batch.count));
         for (const [a, b] of runs) this.draw(pair, batch.starts[b] - batch.starts[a], batch.starts[a]);
       }
     }
-    living(program, close, withRiders) {
-      const s = this.scene, cells = this.instances('cells', s.cells, s.cells.count), shape = close ? 'cell0' : 'cell1';
-      this.use(program); this.draw(this.pair(shape, shape, cells), s.cells.count);
-      if (s.necks.count) { this.use(program, {uGrow: -.13}); this.draw(this.pair('neck', 'cell1', this.instances('necks', s.necks, s.necks.count)), s.necks.count); }
-      if (!withRiders) return;
-      this.use('rider', {uRider: 1}); this.draw(this.pair('horns0', 'horns0', cells), s.cells.count);
-      if (close) { this.use('rider', {uRider: 4}); this.draw(this.pair('eyes0', 'eyes0', cells), s.cells.count); }
+    /* The part of a list of moving things that the camera sees, as a list of its own.
+       keep(data, offset) may leave out more. */
+    inView(name, list, camera, margin, keep) {
+      const all = this.seen || (this.seen = {}), key = [list.version, camera.tile, ...camera.eye, ...camera.target].join(), old = all[name];
+      if (old && old.key === key && old.source === list) return old;
+      const heights = this.scene.terrain, out = old || (all[name] = {data: new Float32Array(FLOATS * 64), version: 0});
+      Object.assign(out, {key, source: list, count: 0}); out.version++;
+      for (let i = 0, from = 0; i < list.count; i++, from += FLOATS) {
+        const d = list.data, x = (d[from] + d[from + 2]) / 2, y = (d[from + 1] + d[from + 3]) / 2;
+        if ((keep && !keep(d, from)) || !camera.sees(x, heights.heightAt(x, y) + .5, y, margin + Math.hypot(d[from + 2] - d[from], d[from + 3] - d[from + 1]) / 2)) continue;
+        if ((out.count + 1) * FLOATS > out.data.length) { const more = new Float32Array(out.data.length * 2); more.set(out.data); out.data = more; }
+        out.data.set(d.subarray(from, from + FLOATS), out.count++ * FLOATS);
+      }
+      return out;
     }
-    wildlife(program) {
+    living(program, close, riders) {
+      const s = this.scene, list = close ? this.inView('cells', s.cells, this.camera, 1.5) : s.cells, key = close ? 'cellsInView' : 'cells', cells = this.instances(key, list, list.count), shape = close ? 'cell0' : 'cell1';
+      if (list.count) { this.use(program); this.draw(this.pair(key + shape, shape, cells), list.count); }
+      if (s.necks.count) { this.use(program, {uGrow: -.13}); this.draw(this.pair('neck', 'cell1', this.instances('necks', s.necks, s.necks.count)), s.necks.count); }
+      if (!riders) return;
+      const some = (name, model, bit) => {
+        const few = this.inView(name, s.cells, this.camera, 1.5, (d, at) => d[at + 11] & bit);
+        if (few.count) { this.use('rider', {uRider: bit}); this.draw(this.pair(name, model, this.instances(name, few, few.count)), few.count); }
+      };
+      some('horns', 'horns0', 1);
+      if (close) some('eyes', 'eyes0', 4);
+    }
+    wildlife(program, close, shells = 0) {
+      const gl = this.gl;
       for (const kind of [1, 2, 3]) {
-        const list = this.scene.animals[kind];
+        const name = 'animal' + kind, list = this.inView(name, this.scene.animals[kind], this.camera, 3.5), model = this.model(name, close ? '^' : '');
         if (!list.count) continue;
-        const {pivots, hop} = this.library.animals[kind], name = 'animal' + kind;
-        this.use(program, {uPivot: pivots.flat(), uHop: hop}); this.draw(this.pair(name, name, this.instances(name, list, list.count)), list.count);
+        const {pivots, feet, stride} = this.library.animals[kind];
+        const body = {uPivot: pivots.flat(), uFoot: feet.flat(), uStride: stride, uKind: kind}, pair = this.pair(model, model, this.instances(name, list, list.count));
+        this.use(program, {...body, uShell: 0}); this.draw(pair, list.count);
+        if (!shells) continue;
+        // Shells of fur: every sample of a pixel is covered or not, so that no order is needed.
+        gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.colorMask(true, true, true, false);
+        for (let k = 1; k <= shells; k++) { this.use(program, {...body, uShell: k / shells}); this.draw(pair, list.count); }
+        gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE); gl.colorMask(true, true, true, true);
       }
     }
     render(camera, w, h, {time, motion, theme, tile}) {
       const gl = this.gl, q = QUALITY[this.quality], t = this.prepare(w, h), look = LOOKS[theme], sun = unit(look.sun), s = this.scene, land = this.land;
       this.stats.draws = 0; this.stats.triangles = 0;
       if (this.canvas.width !== w || this.canvas.height !== h) { this.canvas.width = w; this.canvas.height = h; }
-      this.upload();
+      this.upload(); this.camera = camera; this.refine(motion ? 3 : 30);
       const {runs, tiles} = this.visibleRuns(camera), close = tile > 15, detailed = tile > 7.5, matrix = this.sunMatrix(camera, sun);
       this.frame = {uView: matrix, uWorld: [s.width, s.height], uTime: time, uMotion: motion ? 1 : 0, uClock: motion ? time : 20, uWind: [.55, .35], uEye: camera.eye, uSun: sun, uSunColor: look.sunColor, uSkyColor: look.sky, uBounce: look.bounce,
         uShadowMatrix: matrix, uShadowTexel: 1 / this.shadow.size, uUnknown: look.unknown, uGrid: Math.max(0, Math.min(.07, (tile - 14) * .004)), uGlow: 1, uNear: Math.max(0, Math.min(1, (tile - 12) / 14)), uDeep: land.cliff.deep, uAir: look.air, uReach: camera.distance, uRelief: 1 + 1.9 * Math.max(0, Math.min(1, (14 - tile) / 7)), uGrow: detailed ? 0 : .09, uRider: 0};
@@ -321,8 +358,8 @@
       // The sun's view.
       this.bind('uShadow', null); gl.bindFramebuffer(gl.FRAMEBUFFER, this.shadow.target); gl.viewport(0, 0, this.shadow.size, this.shadow.size); gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.5, 3);
-      this.use('propShadow'); this.props(SOLID, runs, tile < 12);
-      if (detailed) { this.living('cellShadow', false, false); this.wildlife('animalShadow'); }
+      this.use('propShadow'); this.props(SOLID, runs, tile < 12 ? '~' : '');
+      if (detailed) { this.living('cellShadow', false, false); this.wildlife('animalShadow', false); }
       gl.disable(gl.POLYGON_OFFSET_FILL);
       // The world.
       this.bind('uShadow', this.shadow.id); this.frame.uView = camera.matrix;
@@ -331,10 +368,10 @@
       gl.drawArraysInstanced(gl.TRIANGLES, 0, patch.count, tiles.length / 4); this.stats.draws++; this.stats.triangles += patch.count / 3 * tiles.length / 4;
       this.surroundings(camera, look);
       if (detailed) { if (motion && s.prints.until > time) this.tracks(); this.contacts(); }
-      this.use('prop'); this.props(SOLID, runs, !detailed);
-      if (tile > 5) { gl.disable(gl.CULL_FACE); this.props(PLANTS, runs, !close); gl.enable(gl.CULL_FACE); }
+      const fine = tile > 15 && q.nooks ? '^' : ''; this.use('prop'); this.props(SOLID, runs, detailed ? fine : '~');
+      if (tile > 5) { gl.disable(gl.CULL_FACE); this.props(PLANTS, runs, close ? fine : '~'); gl.enable(gl.CULL_FACE); }
       this.grass(camera, q.grass);
-      this.ghosts(close); this.living('cell', close, detailed); this.wildlife('animal'); this.effects(time, motion, camera, q, close);
+      this.ghosts(close); this.living('cell', close, detailed); this.wildlife('animal', tile > 18, tile > 34 && q.fur || 0); this.effects(time, motion, camera, q, close);
       this.finish(t, look, theme, w, h, camera);
     }
     blend(source, target) { const gl = this.gl; gl.enable(gl.BLEND); gl.blendFuncSeparate(source, target, gl.ZERO, gl.ONE); gl.depthMask(false); }
@@ -366,7 +403,7 @@
       const gl = this.gl, s = this.scene; this.blend(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
       this.use('contact', {uSpread: .74}); this.draw(this.pair('cellContact', 'disc0', this.instances('cells', s.cells, s.cells.count)), s.cells.count);
       this.use('contact', {uSpread: .5});
-      for (const kind of [1, 2, 3]) { const list = s.animals[kind], name = 'animal' + kind; if (list.count) this.draw(this.pair(name + 'Contact', 'disc0', this.instances(name, list, list.count)), list.count); }
+      for (const kind of [1, 2, 3]) { const name = 'animal' + kind, list = this.inView(name, s.animals[kind], this.camera, 3.5); if (list.count) this.draw(this.pair(name + 'Contact', 'disc0', this.instances(name, list, list.count)), list.count); }
       this.solid();
     }
     /* Cells behind trees and rocks show through; drawn before the cells themselves. */

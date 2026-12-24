@@ -229,24 +229,25 @@
         const kind = d.fauna[i];
         if (!kind || d.owners[i] > 0 || (d.seen && !d.seen[i])) continue;
         const x = i % W + .5, y = Math.floor(i / W) + .5, old = moving ? this.animalPoses.get(i) : null;
-        if (old && old.kind === kind) poses.set(i, {...old, fx: x, fy: y, tx: x, ty: y, before: old.yaw, start: LONG_AGO, taken: true});
+        if (old && old.kind === kind) poses.set(i, {...old, taken: true});       // still: its last step stays, so that its feet can settle
         else fresh.push([i, kind, x, y]);
       }
       const free = [];
       if (moving) for (const [i, p] of this.animalPoses) if (!poses.has(i) || poses.get(i).kind !== p.kind) free.push(p);
+      const span = Math.max(.35, Math.min(1.1, this.interval * .95));
       for (const [i, kind, x, y] of fresh) {
         let best = null, away = 3.01;
         for (const p of free) { const far = Math.max(Math.abs(p.tx - x), Math.abs(p.ty - y)); if (!p.used && p.kind === kind && far < away) { best = p; away = far; } }
         if (best) best.used = true;
         const yaw = best ? Math.atan2(y - best.ty, x - best.tx) : hash(i, 3, 5) * 6.283;
-        poses.set(i, {kind, fx: best ? best.tx : x, fy: best ? best.ty : y, tx: x, ty: y, before: best ? best.yaw : yaw, yaw, start: best ? now : LONG_AGO, phase: best ? best.phase : hash(i, 1, 9)});
+        const walking = best && best.start > LONG_AGO && now - best.start - best.span < .3 ? 1 : 0;      // no pause since its last step
+        poses.set(i, {kind, span, walking, fx: best ? best.tx : x, fy: best ? best.ty : y, tx: x, ty: y, before: best ? best.yaw : yaw, yaw, start: best ? now : LONG_AGO, phase: best ? best.phase : hash(i, 1, 9)});
       }
       if (moving) for (const p of free) if (!p.used && (!d.seen || d.seen[Math.floor(p.ty) * W + Math.floor(p.tx)] === 1)) this.burst(p.tx, p.ty, .3, 8, linear(V.FAUNA_COLORS[p.kind]), {speed: 1, up: 1.6, size: .07, gravity: 4, life: .7}, now);
-      const span = Math.max(.35, Math.min(1.1, this.interval * .95));
       for (const [i, p] of poses) {
         p.used = false;
         if (p.start === now && (p.fx !== p.tx || p.fy !== p.ty)) this.print(d, p.fx, p.fy, p.tx, p.ty, now, span, p.kind);
-        this.animals[p.kind].push(p.fx, p.fy, p.tx, p.ty, p.start, span, 0, p.phase, p.before, p.yaw, d.seen && d.seen[i] === 2 ? 0 : 1, 1.12 + .22 * p.phase, 0, 0, 0, 0);
+        this.animals[p.kind].push(p.fx, p.fy, p.tx, p.ty, p.start, p.span, p.walking, p.phase, p.before, p.yaw, d.seen && d.seen[i] === 2 ? 0 : 1, 1.12 + .22 * p.phase, 0, 0, 0, 0);
       }
       this.animalPoses = poses;
     }
