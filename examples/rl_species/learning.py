@@ -34,11 +34,13 @@ class Batch:
         return Batch(*(np.concatenate([getattr(batch, name) for batch in batches]) for name in Batch.__dataclass_fields__))
 
 
-def lineage_advantages(values: list[np.ndarray], origins: list[np.ndarray], gamma: float, lam: float) -> list[np.ndarray]:
+def lineage_advantages(values: list[np.ndarray], origins: list[np.ndarray], gamma: float, lam: float,
+                       earned: list[np.ndarray] | None = None) -> list[np.ndarray]:
     """Generalised advantage estimates on a family tree.
 
     ``origins[t]`` gives, for every cell at tick t, the row at t-1 of itself or
     of its parent (-1: neither). The last tick only supplies values.
+    ``earned[t]`` is what each cell is worth for being there at tick t; 1 by default.
     """
     alive = 1 - gamma            # so that a cell that lives on alone forever is worth 1
     result: list[np.ndarray] = []
@@ -46,7 +48,7 @@ def lineage_advantages(values: list[np.ndarray], origins: list[np.ndarray], gamm
     for t in range(len(values) - 2, -1, -1):
         origin = origins[t + 1]
         known = origin >= 0
-        worth = alive + gamma * values[t + 1] + gamma * lam * later
+        worth = alive * (1 if earned is None else earned[t + 1]) + gamma * values[t + 1] + gamma * lam * later
         later = np.bincount(origin[known], weights=worth[known], minlength=len(values[t])) - values[t]
         result.append(later)
     return result[::-1]
