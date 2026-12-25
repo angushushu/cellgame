@@ -24,6 +24,10 @@ def main() -> None:
     say = "from shared.output import print_any_text; print_any_text(); print('细胞')"
     assert run("gbk", "-c", say).strip() == "细胞".encode("gbk")
     assert run("cp1252", "-c", say).strip() == "细胞".encode("utf-8")
+    # A player's name may hold what even that encoding lacks.
+    emoji = say.replace("细胞", "细胞\\U0001f9a0")
+    assert run("gbk", "-c", emoji).strip() == "细胞\\U0001f9a0".encode("gbk")
+    assert run("cp1252", "-c", emoji).strip() == "细胞\U0001f9a0".encode("utf-8")
     # Without a console (pythonw) there is no stream to change.
     run("cp1252", "-c", "import sys; sys.stdout = sys.stderr = None\n"
                         "from shared.output import print_any_text; print_any_text()")
