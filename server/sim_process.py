@@ -29,7 +29,6 @@ import time
 import numpy as np
 
 from celltide.shared.manifest import build_manifest, is_legacy
-from celltide.shared.contract import MAX_SILENT_TICKS
 from celltide.shared.models import INTENTION_DTYPE
 from celltide.shared.protocol import encode_msg
 from celltide.shared.world_parameters import validate_parameters
@@ -37,11 +36,10 @@ from .perception import gather_observation
 from .spawning import SpawnRules
 from .world import WorldState
 
+from .attendance import Attendance
 from .kernel import resolve_tick
 
 from .world_rules import WorldRuleEngine, apply_world_params, run_tick_event
-
-TIMEOUT_TICKS = MAX_SILENT_TICKS  # consecutive silent ticks -> disconnect death
 
 
 def _decode_intentions(world, pid, data, legacy):
@@ -85,7 +83,7 @@ def sim_loop(cmd_queue, event_queue, config):
 
     players = {}            # pid -> species name
     pending = {}            # pid -> (intentions array, player_ids array)
-    silent_ticks = {}        # pid -> consecutive ticks with no intentions
+    attendance = Attendance()
     recording = None
     if config.get("record_path"):
         # Exclusive creation protects existing recordings from replacement.
@@ -137,7 +135,7 @@ def sim_loop(cmd_queue, event_queue, config):
             if kind == "join":
                 _, pid, name, *extra = cmd
                 players[pid] = name
-                silent_ticks[pid] = 0
+                attendance.join(pid)
                 world.spawn_player(pid, pid)
                 emit(("player_joined", pid, name, *extra))
             elif kind == "profile":
@@ -149,7 +147,7 @@ def sim_loop(cmd_queue, event_queue, config):
                 _, pid = cmd
                 if pid in players:
                     del players[pid]
-                    silent_ticks.pop(pid, None)
+                    attendance.leave(pid)
                     world.kill_player(pid)
                     emit(("player_died", pid, "disconnect"))
             elif kind == "intentions":
@@ -200,11 +198,10 @@ def sim_loop(cmd_queue, event_queue, config):
                         emit(("log", f"player {pid} sent invalid intentions: {exc}"))
                         continue
                     pending[pid] = (arr, np.full(len(arr), pid, dtype=np.int32))
-                    silent_ticks[pid] = 0
             elif kind == "join":
                 _, pid, name, *extra = cmd
                 players[pid] = name
-                silent_ticks[pid] = 0
+                attendance.join(pid)
                 world.spawn_player(pid, pid)
                 emit(("player_joined", pid, name, *extra))
             elif kind == "profile":
@@ -216,19 +213,15 @@ def sim_loop(cmd_queue, event_queue, config):
                 _, pid = cmd
                 if pid in players:
                     del players[pid]
-                    silent_ticks.pop(pid, None)
+                    attendance.leave(pid)
                     world.kill_player(pid)
                     emit(("player_died", pid, "disconnect"))
 
-        # silent players: 3 missed windows -> disconnect death
-        for pid in list(players):
-            if pid not in pending and pid in silent_ticks:
-                silent_ticks[pid] += 1
-                if silent_ticks[pid] >= TIMEOUT_TICKS:
-                    del players[pid]
-                    del silent_ticks[pid]
-                    world.kill_player(pid)
-                    emit(("player_died", pid, "timeout"))
+        # players who stopped answering: disconnect death
+        for pid in attendance.close_window(answered=pending):
+            del players[pid]
+            world.kill_player(pid)
+            emit(("player_died", pid, "timeout"))
 
         # 6. broadcast delta
         delta = world.delta_since_last_sent()
