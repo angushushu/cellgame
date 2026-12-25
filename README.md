@@ -13,7 +13,7 @@ An experimental multiplayer world for programmable cellular life.
 ![License](https://img.shields.io/badge/license-GPL--3.0-2B6CB0?style=flat-square)
 ![World](https://img.shields.io/badge/simulation-2D-38A169?style=flat-square)
 
-English · [简体中文](README_zh.md)
+English · [简体中文](README_zh.md) · QQ group: **1138707624**
 
 </div>
 
@@ -128,7 +128,7 @@ Most detailed guides are currently in Chinese.
 
 ## Contributing and license
 
-Bug reports, species, worlds and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Cell Tide is free software under the [GNU General Public License v3.0 or later](LICENSE): you may use, study, share and modify it, and versions you distribute must stay open under the same license.
+Bug reports, species, worlds and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). To chat with other players, join the QQ group **1138707624** (mostly in Chinese). Cell Tide is free software under the [GNU General Public License v3.0 or later](LICENSE): you may use, study, share and modify it, and versions you distribute must stay open under the same license.
 
 > **Alpha:** The world is a 2D simulation; the maps draw it as a lit 3D landscape (the 2.5D view, WebGL 2) or as a flat 2D map. Unity is currently a local coordination view, not a persistent server-side group. The prototype has no authentication or encrypted transport; use trusted networks and run only trusted Python rules.
 

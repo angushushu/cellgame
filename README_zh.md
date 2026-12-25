@@ -13,7 +13,7 @@
 ![License](https://img.shields.io/badge/license-GPL--3.0-2B6CB0?style=flat-square)
 ![World](https://img.shields.io/badge/simulation-2D-38A169?style=flat-square)
 
-[English](README.md) · 简体中文
+[English](README.md) · 简体中文 · QQ 群：**1138707624**
 
 </div>
 
@@ -126,7 +126,7 @@ macOS/Linux 使用 `venv/bin/python`。更多配置和启动方式见[完整说�
 
 ## 参与和许可证
 
-欢迎提交问题、分享物种和世界、发起合并请求，见 [CONTRIBUTING.md](CONTRIBUTING.md)。Cell Tide 是自由软件，以 [GNU 通用公共许可证 第 3 版或更新版本](LICENSE)发布：你可以使用、研究、分享和修改它；分发修改版时须同样以此许可证开源。
+欢迎提交问题、分享物种和世界、发起合并请求，见 [CONTRIBUTING.md](CONTRIBUTING.md)。想找人一起玩、交流物种设计，欢迎加入 QQ 群 **1138707624**。Cell Tide 是自由软件，以 [GNU 通用公共许可证 第 3 版或更新版本](LICENSE)发布：你可以使用、研究、分享和修改它；分发修改版时须同样以此许可证开源。
 
 > **Alpha 阶段**：世界采用二维模拟，立体效果和 2.5D 视角是视觉呈现。Unity 目前是客户端本地协调视图，不是服务端持久群体。当前版本没有身份验证和传输加密，请在可信网络中使用，并只运行可信的 Python 规则。
 
