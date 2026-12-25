@@ -6,8 +6,9 @@ what is learned here holds in the real game.
 from __future__ import annotations
 
 from argparse import Namespace
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +28,7 @@ from celltide.species.runtime import load_rule, to_intentions
 from .learning import Batch, lineage_advantages
 from .network import Weights
 from .scene import scene_from_observation
-from .species import Decision, RLSpecies
+from .species import RLSpecies
 
 ROOT = Path(__file__).resolve().parents[2]
 RL, RL_FORGETFUL = "rl", "rl-forgetful"     # the second one has its memory wiped every tick
@@ -63,13 +64,18 @@ def _lab_player(name: str) -> Callable[[dict[str, Any], Any], Any]:
     return decide
 
 
-def play(game: Game, weights: Weights) -> tuple[np.ndarray, dict[int, list[Decision]]]:
-    """(cells of every player at every tick, the decisions of every RL player)."""
+def play(game: Game, weights: Weights | None, makers: Mapping[str, Callable[..., Any]] | None = None,
+         watch: Callable[[Any, int, Any], None] | None = None) -> tuple[np.ndarray, dict[int, list[Any]]]:
+    """(cells of every player at every tick, the decisions of every species that is not a lab preset).
+
+    ``makers`` adds species by name: seed= -> an object with RLSpecies' ``decide``. ``watch`` is
+    called with the world, the player and each such decision."""
     world, rules = create_world(world_config(game))
-    learners = {pid: RLSpecies(weights, seed=game.seed * 10 + pid, remembers=name == RL)
-                for pid, name in enumerate(game.players, start=1) if name in (RL, RL_FORGETFUL)}
+    makers = {**{name: partial(RLSpecies, weights, remembers=name == RL) for name in (RL, RL_FORGETFUL)}, **(makers or {})}
+    learners = {pid: makers[name](seed=game.seed * 10 + pid)
+                for pid, name in enumerate(game.players, start=1) if name in makers}
     others = {pid: _lab_player(name) for pid, name in enumerate(game.players, start=1) if pid not in learners}
-    history: dict[int, list[Decision]] = {pid: [] for pid in learners}
+    history: dict[int, list[Any]] = {pid: [] for pid in learners}
     counts, pending = [], {}
     for tick in range(game.ticks):
         for pid in range(1, len(game.players) + 1):
@@ -89,6 +95,8 @@ def play(game: Game, weights: Weights) -> tuple[np.ndarray, dict[int, list[Decis
             if pid in learners:
                 decision = learners[pid].decide(scene_from_observation(observation))
                 history[pid].append(decision)
+                if watch is not None:
+                    watch(world, pid, decision)
                 rows = decision.rows
             else:
                 rows = others[pid](observation, world.manifest) if len(cells) else []

@@ -13,6 +13,7 @@ import argparse
 import multiprocessing as mp
 import os
 import time
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from typing import Any
@@ -45,17 +46,17 @@ def share_games(name: str, rival: str, seeds: range, ticks: int, settings: str) 
     return [Game(players, seed, ticks, settings=settings) for seed in seeds for players in ((name, rival), (rival, name))]
 
 
-def _late_cells(weights: Weights, game: Game) -> list[float]:
+def late_cells(weights: Weights | None, game: Game, makers: Any = None) -> list[float]:
     """Average cells over the last third, so that one bad tick decides nothing."""
-    counts, _ = play(game, weights)
+    counts, _ = play(game, weights, makers)
     return counts[-len(counts) // 3:].mean(axis=0).tolist()
 
 
-def scores(pool: Any, weights: Weights, name: str, rivals: tuple[str, ...], seeds: range, ticks: int,
+def scores(pool: Any, outcome: Callable[[Game], list[float]], name: str, rivals: tuple[str, ...], seeds: range, ticks: int,
            settings: str) -> dict[str, dict[str, float]]:
     """Against each rival: cells, the rival's cells, share of all cells (average and worst) and games won."""
     games = [game for rival in rivals for game in share_games(name, rival, seeds, ticks, settings)]
-    results = pool.map(partial(_late_cells, weights), games, chunksize=1)
+    results = pool.map(outcome, games, chunksize=1)
     table, per_rival = {}, 2 * len(seeds)
     for i, rival in enumerate(rivals):
         block = results[i * per_rival:(i + 1) * per_rival]
@@ -67,6 +68,11 @@ def scores(pool: Any, weights: Weights, name: str, rivals: tuple[str, ...], seed
     return table
 
 
+def score_line(name: str, rival: str, row: dict[str, float]) -> str:
+    return (f"  {name:>12} vs {rival:<9} cells {row['cells']:4.0f} : {row['theirs']:<4.0f} "
+            f"share {100 * row['share']:3.0f}% (worst {100 * row['worst']:3.0f}%)  won {100 * row['won']:3.0f}%")
+
+
 def learn(args: argparse.Namespace, pool: Any) -> None:
     rng = np.random.default_rng(args.seed)
     weights = random_weights(rng) if args.fresh or not args.weights.exists() else load(args.weights)
@@ -74,7 +80,7 @@ def learn(args: argparse.Namespace, pool: Any) -> None:
     seed = FIRST_TRAINING_SEED + args.seed * 1_000_000
     for iteration in range(args.iterations + 1):
         if iteration % args.validate_every == 0:
-            table = scores(pool, weights, RL, RIVALS[:3], VALIDATION_SEEDS, args.ticks, args.settings)
+            table = scores(pool, partial(late_cells, weights), RL, RIVALS[:3], VALIDATION_SEEDS, args.ticks, args.settings)
             share = float(np.mean([row["share"] for row in table.values()]))
             print(f"[{iteration}] validation share {share:.3f}  " + "  ".join(
                 f"{rival} {row['share']:.2f} ({row['cells']:.0f}:{row['theirs']:.0f})" for rival, row in table.items()), flush=True)
@@ -99,9 +105,8 @@ def measure(args: argparse.Namespace, pool: Any) -> None:
     weights = load(args.weights)
     print(f"{2 * len(TEST_SEEDS)} games per row, {args.ticks} ticks, average cells over the last third; {args.settings or 'default world'}")
     for name in (RL, RL_FORGETFUL):
-        for rival, row in scores(pool, weights, name, RIVALS, TEST_SEEDS, args.ticks, args.settings).items():
-            print(f"  {name:>12} vs {rival:<9} cells {row['cells']:4.0f} : {row['theirs']:<4.0f} "
-                  f"share {100 * row['share']:3.0f}% (worst {100 * row['worst']:3.0f}%)  won {100 * row['won']:3.0f}%", flush=True)
+        for rival, row in scores(pool, partial(late_cells, weights), name, RIVALS, TEST_SEEDS, args.ticks, args.settings).items():
+            print(score_line(name, rival, row), flush=True)
 
 
 def run(arguments: list[str] | None = None, pool: Any = None) -> None:
