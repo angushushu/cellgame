@@ -44,14 +44,7 @@ async def legacy_flow():
     resolve_tick(w,{1:(action,np.array([1],dtype=np.int32))})
     assert w.arrays.blocks[4,5]==0
 
-# All awaited test doubles complete synchronously; no OS sockets are needed.
-coro = legacy_flow()
-try:
-    coro.send(None)
-except StopIteration:
-    pass
-else:
-    raise AssertionError("unexpected asynchronous suspension")
+asyncio.run(legacy_flow())
 # Surrounded cells avoid spawning on blocks and can clear a way.
 w=WorldState(16,16,2);m=build_manifest({'world':{'width':16,'height':16},'perception':{'model':'radius','radius':1}});w.configure(m)
 w.arrays.env_food[:]=0;w.arrays.env_material[:]=0;w.place_cell(1,4,4,20)

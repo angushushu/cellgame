@@ -28,6 +28,7 @@ from celltide.shared.contract import PROTOCOL_VERSION, SUPPORTED_PROTOCOLS
 from celltide.shared.profiles import default_color
 from celltide.shared.tick_utils import apply_delta
 from .orders import OrderBook
+from .turns import FaultLog, Inbox, Turns, thinking_seconds
 
 try:
     from websockets.asyncio.client import connect
@@ -165,6 +166,8 @@ class GameClient:
         self.map_receiver = MapReceiver()     # the compact messages of this connection
         self.sense_receiver = None            # None until a server agrees to send them
         self._resync_asked = 0.0
+        self.turns, self.faults, self.inbox = Turns(executor), FaultLog(), Inbox()
+        self.window_ms = None                 # how long the server waits for an answer
 
     async def connect_and_run(self, url, player_name):
         st = self.state
@@ -198,19 +201,12 @@ class GameClient:
             self.map_receiver, self.sense_receiver, self._resync_asked = MapReceiver(), None, 0.0
             # Like compression, the compact form is for messages that travel: it costs more time.
             compact = COMPACT_FORMAT if compression_for(url) else 0
+            await ws.ping()        # measures the round trip, before the download of the world
             await ws.send(encode_msg("hello", player_name=player_name, compact=compact,
                                      player_color=st.player_color,
                                      protocol_version=PROTOCOL_VERSION, protocol_versions=list(SUPPORTED_PROTOCOLS)))
             try:
-                async for raw in ws:
-                    if isinstance(raw, bytes) and self.sense_receiver is not None:
-                        await self.handle_compact(raw)
-                        continue
-                    try:
-                        mtype, payload = decode_msg(raw)
-                    except Exception:
-                        continue
-                    await self.handle(mtype, payload)
+                await self.listen(ws)
             finally:
                 with st.lock:
                     st.connected = False
@@ -225,6 +221,25 @@ class GameClient:
                         st.profile_error = "连接已断开，资料未确认"
                         st.profile_pending = None
                 st.add_log("与服务端断开（本局细胞已死亡）")
+
+    async def listen(self, ws):
+        """Handle the messages in order. They are received ahead of that, to know which are old."""
+        self.inbox, self.faults = Inbox(), FaultLog()
+        reader = asyncio.create_task(self.inbox.fill(ws))
+        try:
+            while (raw := await self.inbox.next()) is not None:
+                if isinstance(raw, bytes) and self.sense_receiver is not None:
+                    await self.handle_compact(raw)
+                    continue
+                try:
+                    mtype, payload = decode_msg(raw)
+                except Exception:
+                    continue
+                await self.handle(mtype, payload)
+            await reader           # raises what ended the connection
+        finally:
+            reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
 
     async def handle_compact(self, raw):
         """A map or perception message in the forms of shared/compact_map.py and compact_sense.py."""
@@ -277,6 +292,7 @@ class GameClient:
             if type(selected) is not int or selected not in SUPPORTED_PROTOCOLS:
                 raise ValueError("服务器选择了本客户端不支持的协议版本")
             manifest = payload.get("manifest")
+            self.window_ms = payload.get("intention_window_ms")
             with st.lock:
                 st.player_id = payload["player_id"]
                 st.manifest = manifest if isinstance(manifest, dict) else None
@@ -388,6 +404,8 @@ class GameClient:
                 st.players.pop(payload["player_id"], None)
             st.add_log(f"玩家 #{payload['player_id']} 离开，细胞死亡 "
                        f"({payload.get('reason', '')})")
+            if payload["player_id"] == st.player_id:
+                await self.taken_for_gone()
         elif mtype == "error":
             if payload.get("code") == "profile_error":
                 with st.lock:
@@ -395,6 +413,15 @@ class GameClient:
                         st.profile_pending = None
                         st.profile_error = payload.get("message", "资料更新失败")
             st.add_log(f"服务端错误: {payload.get('message')}")
+
+    async def taken_for_gone(self):
+        """The server sends this species nothing more: do not go on showing its last state as live."""
+        st = self.state
+        with st.lock:
+            st.connection_error = "服务器很久没有收到行动，判定本物种掉线，细胞已全部死亡；请重新连接"
+        st.add_log(st.connection_error)
+        if st.ws is not None:
+            await st.ws.close()
 
     async def send_chat(self, text, request_id):
         st = self.state
@@ -464,6 +491,15 @@ class GameClient:
             return encode_msg("intentions", tick=tick, data=intentions)
         return encode_msg("intentions", tick=tick, format=2, data=intentions_to_v2(intentions, observation))
 
+    async def ask_program(self, batch):
+        """The program's turn, empty when it is not ready in time."""
+        round_trip = getattr(self.state.ws, "latency", 0.0)
+        turn = await self.turns.decide(batch, thinking_seconds(self.window_ms, round_trip) - self.inbox.age)
+        line = self.faults.note(turn.error)
+        if line is not None:
+            self.state.add_log(line)
+        return turn
+
     async def on_sense(self, batch, observation=None, compact=False):
         st = self.state
         n = len(batch["cells"])
@@ -471,20 +507,23 @@ class GameClient:
             st.last_sense_tick = batch["tick"]
             st.last_sense_cells = n
             st.constraints = dict(batch.get("constraints") or {})
+        if self.inbox.has_newer_observation:
+            return                 # the server no longer takes an answer to this one
         manual = not self.executor.ns or st.orders.paused
         if manual:
             # No program (or paused): an empty answer still counts as a heartbeat,
             # and the order book adds orders plus the eating reflex below.
             intentions = np.empty((0,), dtype=INTENTION_DTYPE)
+            error, exec_ms = self.executor.last_error, self.executor.last_duration_ms
         else:
-            intentions = await self.executor.run(batch)
+            intentions, error, exec_ms = await self.ask_program(batch)
         try:
             intentions = await asyncio.to_thread(st.orders.apply, batch, intentions, manual)
         except Exception as exc:  # noqa: BLE001 - a broken order must not stop the species
             st.add_log(f"指令执行出错，本刻按程序行动：{exc}")
         with st.lock:
-            st.last_exec_ms = self.executor.last_duration_ms
-            st.last_exec_error = self.executor.last_error
+            st.last_exec_ms = exec_ms
+            st.last_exec_error = error
         message = self.answer(batch["tick"], intentions, observation, compact)
         if st.ws is not None:
             try:

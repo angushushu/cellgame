@@ -1,12 +1,13 @@
 """Local HTTP controller using the same observation/action schema as stdio."""
 import json
+import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 
 from celltide.shared.observation import observation_to_json
 from celltide.shared.contract import CONTRACT_VERSION
 
-from .executor import to_intentions, world_size
+from .executor import ServiceUnreachable, to_intentions, world_size
 
 
 def controller_message(batch):
@@ -60,8 +61,13 @@ def call_service(url, batch, timeout):
     request = urllib.request.Request(validate_service_url(url), data=data,
                                      headers={"Content-Type": "application/json"}, method="POST")
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
-    with opener.open(request, timeout=timeout) as response:
-        raw = response.read(4 * 1024 * 1024 + 1)
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            raw = response.read(4 * 1024 * 1024 + 1)
+    except urllib.error.HTTPError:
+        raise                      # it did answer, with an error
+    except (urllib.error.URLError, ConnectionError) as exc:
+        raise ServiceUnreachable(getattr(exc, "reason", exc)) from exc
     if len(raw) > 4 * 1024 * 1024:
         raise ValueError("本地服务响应过大")
     reply = json.loads(raw)
