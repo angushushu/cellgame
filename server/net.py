@@ -11,6 +11,7 @@ deltas) so snapshots can be served without touching the sim process.
 """
 import asyncio
 import itertools
+import queue
 import time
 from collections import deque
 import json
@@ -31,6 +32,8 @@ from cellgame.shared.tick_utils import apply_delta
 from .leaderboard import OBJECTIVE_FIELDS, Leaderboard
 from .natives import Natives
 
+EVENT_POLL_SECONDS = 0.5     # longest the event reader blocks, so also its share of the exit time
+CLOSE_TIMEOUT_SECONDS = 2.0  # how long clients get to answer the closing handshake at exit
 LEAVE_TEXT = {"disconnect": "离开了世界", "timeout": "超时掉线了"}
 
 try:
@@ -86,6 +89,15 @@ class GameServer:
                                        title=self.world_config.get("scoreboard_title"))
         self.log_lines = []
         self.loop = None
+        self.connections = set()   # every open websocket, players and spectators
+        self.stop_requested = False
+        self.stopping = asyncio.Event()
+
+    def request_stop(self) -> None:
+        """Make run() return. Safe to call from a signal handler, at any time."""
+        self.stop_requested = True
+        if self.loop is not None and not self.loop.is_closed():
+            self.loop.call_soon_threadsafe(self.stopping.set)
 
     def log(self, line):
         self.log_lines.append(line)
@@ -139,6 +151,7 @@ class GameServer:
     # -- websocket handlers --------------------------------------------------
     async def handler(self, ws, path_arg=None):
         path = _ws_path(ws, path_arg)
+        self.connections.add(ws)
         try:
             if path == "/spectate":
                 await self.handle_spectator(ws)
@@ -146,6 +159,8 @@ class GameServer:
                 await self.handle_game(ws)
         except ConnectionClosed:
             pass    # a closed browser or client window is a normal way to leave
+        finally:
+            self.connections.discard(ws)
 
     async def handle_game(self, ws):
         pid = None
@@ -417,10 +432,20 @@ class GameServer:
         await self.broadcast(encode_msg("leaderboard", **self.leaderboard_payload()))
 
     # -- sim event pump -------------------------------------------------------
+    def next_sim_event(self) -> tuple | None:
+        """The next sim event, or None after a short wait. Runs in an executor
+        thread, which exit waits for, so it must not block on a silent sim."""
+        try:
+            return self.event_queue.get(True, EVENT_POLL_SECONDS)
+        except queue.Empty:
+            return None
+
     async def sim_event_pump(self):
         loop = asyncio.get_running_loop()
         while True:
-            event = await loop.run_in_executor(None, self.event_queue.get)
+            event = await loop.run_in_executor(None, self.next_sim_event)
+            if event is None:
+                continue
             kind = event[0]
             if kind == "snapshot":
                 self.apply_snapshot(event[1])
@@ -596,15 +621,30 @@ class GameServer:
                 self.log("SIM PROCESS DIED -- world is frozen, restart server")
                 return
 
+    async def close_websockets(self, ws_server) -> None:
+        """Say goodbye to every client; drop those that do not answer in time."""
+        ws_server.close()
+        try:
+            await asyncio.wait_for(ws_server.wait_closed(), CLOSE_TIMEOUT_SECONDS)
+        except asyncio.TimeoutError:
+            for ws in list(self.connections):
+                ws.transport.abort()
+
     async def run(self):
+        """Serve until request_stop()."""
         self.loop = asyncio.get_running_loop()
+        if self.stop_requested:    # asked before there was a loop to tell
+            return
         self.start_http()
         asyncio.create_task(self.sim_event_pump())
         if self.sim_proc is not None:
             asyncio.create_task(self.watchdog())
         if self.world_config.get("natives") == "solo":
             self.natives = asyncio.create_task(Natives(self).run())   # kept: tasks are weakly referenced
-        async with serve(self.handler, self.host, self.port,
-                      max_size=32 * 1024 * 1024):  # full snapshots are ~2MB
+        ws_server = await serve(self.handler, self.host, self.port,
+                                max_size=32 * 1024 * 1024)  # full snapshots are ~2MB
+        try:
             self.log(f"game server listening on ws://{self.host}:{self.port}")
-            await asyncio.Future()  # run forever
+            await self.stopping.wait()
+        finally:
+            await self.close_websockets(ws_server)

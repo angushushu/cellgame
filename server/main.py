@@ -284,21 +284,6 @@ def main():
     run_server(settings, manifest, world_parameters)
 
 
-async def run_until_signal(server):
-    """Run the game until Ctrl+C or a stop request, then close it in order.
-
-    The handler only leaves the loop a message. Raising SystemExit in it, at
-    whatever point the loop is, can drop a callback that a task waits for, and
-    then the server never ends and keeps its ports.
-    """
-    loop, game = asyncio.get_running_loop(), asyncio.ensure_future(server.run())
-    for number in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(number, lambda *_: loop.call_soon_threadsafe(game.cancel))
-    await asyncio.wait([game])
-    if not game.cancelled():
-        game.result()      # it failed by itself, e.g. the port is taken
-
-
 def run_server(settings, manifest, world_parameters):
     rules_path = world_rules_path(settings)
     # "fork" does not exist on Windows; "spawn" works on both.
@@ -346,14 +331,21 @@ def run_server(settings, manifest, world_parameters):
                             "game_mode": settings["game_mode"], "natives": settings["natives"],
                         }, manifest=manifest)
 
+    # Only ask the event loop to stop. An exception raised here would surface at
+    # whatever line the loop is running, and cutting asyncio or websockets off
+    # half way through closing a connection leaves tasks that never finish.
+    signal.signal(signal.SIGINT, lambda *_: server.request_stop())
+    signal.signal(signal.SIGTERM, lambda *_: server.request_stop())
     try:
-        asyncio.run(run_until_signal(server))
+        asyncio.run(server.run())
     finally:
         cmd_queue.put(("shutdown",))
         sim.join(timeout=2)
         if sim.is_alive():
-            sim.terminate()
+            sim.kill()
             sim.join(timeout=2)
+        # Commands the sim never read must not keep this process waiting at exit.
+        cmd_queue.cancel_join_thread()
 
 
 if __name__ == "__main__":
