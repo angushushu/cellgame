@@ -113,7 +113,8 @@ class WorldArrays:
         self.fauna_energy = np.zeros((h, w), dtype=np.int16)
 
     def copy(self):
-        other = WorldArrays(self.w, self.h)
+        other = object.__new__(type(self))   # skips allocating fields that are replaced at once
+        other.w, other.h = self.w, self.h
         for f in WORLD_FIELDS + INTERNAL_FIELDS:
             setattr(other, f, getattr(self, f).copy())
         return other

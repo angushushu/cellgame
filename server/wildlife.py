@@ -72,15 +72,30 @@ def open_tiles(arrays) -> np.ndarray:
             & (arrays.env_material < LAVA))
 
 
+def _run_sums(rows: np.ndarray, reach: int) -> np.ndarray:
+    """Sum of the rows within ``reach`` of each row, by adding ever longer runs."""
+    count, span = len(rows), 2 * reach + 1
+    # Same memory order as the input, so that a transposed mask is also added along its rows.
+    run = np.zeros((count + span - 1, *rows.shape[1:]), dtype=rows.dtype, order="C" if rows.flags.c_contiguous else "F")
+    run[reach:reach + count] = rows
+    total, start, length = np.zeros_like(rows), 0, 1
+    while length <= span:
+        if span & length:
+            total += run[start:start + count]
+            start += length
+        run = run[:-length] + run[length:]   # runs twice as long
+        length *= 2
+    return total
+
+
 def box_sum(mask: np.ndarray, radius: int) -> np.ndarray:
-    """Count of True tiles within a (2r+1)^2 square around each tile."""
-    h, w = mask.shape
-    total = np.pad(mask.astype(np.int32), ((1, 0), (1, 0))).cumsum(0).cumsum(1)
-    y0 = np.clip(np.arange(h) - radius, 0, h)
-    y1 = np.clip(np.arange(h) + radius + 1, 0, h)
-    x0 = np.clip(np.arange(w) - radius, 0, w)
-    x1 = np.clip(np.arange(w) + radius + 1, 0, w)
-    return (total[y1][:, x1] - total[y0][:, x1] - total[y1][:, x0] + total[y0][:, x0])
+    """Count of True tiles within a (2r+1)^2 square around each tile.
+
+    Whole rows of small integers are added at a time, which the processor does
+    many at once; an integral image or SciPy's filters are several times slower."""
+    widest = (2 * radius + 1) ** 2
+    down = _run_sums(mask.astype(np.uint8 if widest < 256 else np.uint16), radius)
+    return _run_sums(down.T, radius).T
 
 
 def _home_mask(arrays, kind: int) -> np.ndarray:
@@ -190,9 +205,11 @@ def _scores(arrays, rng, kinds, ty, tx) -> np.ndarray:
     near_cells = box_sum(arrays.owner != 0, 1)[ty, tx] > 0
     afraid = fear | (near_cells & (kinds == RABBIT)[:, None])
     grazing = np.minimum(arrays.env_food[ty, tx], FOOD_SCORE_CAP) - FEAR_PENALTY * afraid
-    prey = box_sum((arrays.fauna == RABBIT) | (arrays.fauna == DEER), SCENT_RADIUS)[ty, tx]
+    if not wolves.any():
+        return grazing + 3.0 * rng.random((n, len(STEPS)))
+    prey = box_sum((arrays.fauna == RABBIT) | (arrays.fauna == DEER), SCENT_RADIUS)[ty, tx].astype(np.int32)
     hungry = (arrays.fauna_energy[ty[:, 4], tx[:, 4]] < WOLF_HUNGRY)[:, None]
-    lone = box_sum((arrays.owner != 0) & (arrays.bonds == 0), SCENT_RADIUS)[ty, tx]
+    lone = box_sum((arrays.owner != 0) & (arrays.bonds == 0), SCENT_RADIUS)[ty, tx].astype(np.int32)
     hunting = prey + 0.5 * lone * hungry
     noise = rng.random((n, len(STEPS))) * np.where(grazer, 3.0, 1.5)[:, None]
     return np.where(grazer[:, None], grazing, hunting) + noise

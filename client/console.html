@@ -40,6 +40,8 @@
 .world-rules{margin-top:16px;padding-top:12px;border-top:1px solid var(--line);font:11.5px/1.7 var(--mono);color:var(--muted)}
 .world-rules b{color:var(--text);font-weight:600}
 .actions{display:flex;gap:10px;margin-top:16px;padding:0 var(--depth) var(--depth) 0}
+#behaviorPanel .actions{flex-wrap:wrap;position:sticky;bottom:0;z-index:2;margin:6px -8px 0;padding:10px calc(8px + var(--depth)) 12px 8px;background:var(--surface)}   /* in reach on a laptop screen */
+.actions .message{flex:1 0 100%;margin:0}
 .actions .btn{flex:1;height:38px}
 .ide-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 9px 9px 12px;background:var(--raised);border:1px solid var(--line-2);border-bottom:0;font:11.5px var(--mono);color:var(--muted)}
 .ide-bar+textarea{min-height:320px;white-space:pre;overflow-x:auto}
@@ -50,13 +52,14 @@
 @media(max-width:1060px){.lab>.stack:last-child{order:-1}.lab .map-frame{height:80vw;min-height:320px}}
 @media(max-width:900px){#worldBadge,.topbar-right .hide-sm{display:none}}
 @media(max-width:640px){.chips{grid-template-columns:repeat(2,1fr)}}
-[data-touch-mode],#mapExpand.btn{display:none}
+[data-touch-mode],#mapExpand.btn,[data-touch-hint]{display:none}
 @media(pointer:coarse){
   .lab #world{touch-action:none}
   .lab .map-frame{height:clamp(220px,60dvh,560px);min-height:0}
   .lab .toolbar .btn,.lab .toolbar select{min-height:44px}
   [data-touch-mode].btn,#mapExpand.btn{display:inline-flex}
   .desktop-map-hint{display:none}
+  [data-touch-hint]{display:inline}
   body:has(#mapExpand[aria-pressed=true]){overflow:hidden}
   .lab .panel:has(#mapExpand[aria-pressed=true]){
     position:fixed;inset:0;z-index:20;padding:4px;display:flex;flex-direction:column;
@@ -72,7 +75,7 @@
 <header class="topbar">
   <a class="brand" href="/"><svg class="brand-mark" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M3 0h4v1H3zM1 1h2v1H1zM7 1h2v1H7zM1 2h1v1H1zM8 2h1v1H8zM0 3h1v4H0zM9 3h1v4H9zM1 7h1v1H1zM8 7h1v1H8zM1 8h2v1H1zM7 8h2v1H7zM3 9h4v1H3zM5 4h2v2H5zM3 6h1v1H3z"/></svg><span class="brand-name">CELLGAME</span><span class="brand-page">物种实验室<span id="appVersion" class="brand-version"></span></span></a>
   <div class="topbar-right">
-    <span id="worldBadge" class="status hide-sm" title="当前世界与感知方式" hidden></span>
+    <span id="worldBadge" class="status hide-sm" title="世界 · 你的细胞能感知多远 · 谁能控制细胞" hidden></span>
     <span id="conn" class="status" role="status"><i class="dot"></i><span id="connText">检查连接</span></span>
     <a class="btn small ghost hide-sm" href="/guide" target="_blank" rel="noopener">指南 ↗</a>
     <details class="connect"><summary class="btn small">连接与资料</summary><div class="connect-pop">
@@ -108,8 +111,7 @@
 
       <details class="sub"><summary>形态与连接</summary><div class="sub-body" id="speciesSettings"></div></details>
 
-      <div class="actions"><button id="previewBtn" class="btn" type="button" onclick="previewConfig()">预览 200 步</button><button id="applyBtn" class="btn primary" type="button" onclick="applyConfig()">应用到世界</button></div>
-      <p class="message" id="actionMessage" aria-live="polite"></p>
+      <div class="actions"><button id="previewBtn" class="btn" type="button" onclick="previewConfig()">预览 200 步</button><button id="applyBtn" class="btn primary" type="button" onclick="applyConfig()">应用到世界</button><p class="message" id="actionMessage" aria-live="polite"></p></div>
     </div>
 
     <div id="codePanel" role="tabpanel" aria-labelledby="tabCode" hidden>
@@ -153,28 +155,30 @@
       <canvas id="world" width="900" height="900" tabindex="0" aria-label="世界地图：滚轮或加减键缩放，拖动或方向键移动，悬停查看个体"></canvas>
       <div class="map-hud"><span class="hud-chip">Tick<b id="tick">—</b></span><span class="hud-chip">我的细胞<b id="ownCells">—</b></span><span class="hud-chip">能量<b id="ownEnergy">—</b></span><span class="hud-chip" id="controllerType">控制器 —</span></div>
       <div id="extinctNotice" class="map-notice" role="status" hidden><strong>你的物种灭绝了</strong><span>可以先调整行为，再重新播种：会在新的位置放下 20 个细胞。</span><button class="btn primary small" type="button" id="reseedBtn" onclick="reseed()">重新播种</button></div>
+      <div id="firstSteps" class="first-steps" role="note" aria-label="新手引导" hidden></div>
       <div id="commandBar" class="command-bar" role="status" hidden></div>
       <div id="worldEmpty" class="map-empty"><span class="empty-icon"><svg viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M3 0h4v1H3zM1 1h2v1H1zM7 1h2v1H7zM1 2h1v1H1zM8 2h1v1H8zM0 3h1v4H0zM9 3h1v4H9zM1 7h1v1H1zM8 7h1v1H8zM1 8h2v1H1zM7 8h2v1H7zM3 9h4v1H3zM5 4h2v2H5zM3 6h1v1H3z"/></svg></span><strong>等待世界苏醒</strong><p>点击右上角“连接与资料”加入一个世界</p></div>
     </div>
     <div class="toolbar">
       <button class="btn icon" type="button" onclick="mapView.setZoom(mapView.zoom/2)" aria-label="缩小地图">−</button><output id="zoomLabel">1×</output><button class="btn icon" type="button" onclick="mapView.setZoom(mapView.zoom*2)" aria-label="放大地图">+</button>
       <button class="btn icon" type="button" onclick="mapView.reset()" title="重置视图" aria-label="重置视图">⟲</button>
-      <button class="btn small" type="button" onclick="focusMyCells()" title="定位到离当前视野最近的自己的细胞">定位我的细胞</button><span class="sep"></span>
+      <button class="btn small" type="button" onclick="mapView.focusOwn()" title="定位到离当前视野最近的自己的细胞">定位我的细胞</button><span class="sep"></span>
       <button class="btn small" id="effectsBtn" type="button" aria-pressed="true" onclick="toggleEffects()" title="开启或关闭呼吸与事件动画">动态</button>
-      <button class="btn small" id="viewModeBtn" type="button" aria-pressed="false" title="在俯视 2D 和等距 2.5D 视角之间切换">视角：2D</button>
+      <button class="btn small" id="viewModeBtn" type="button" aria-pressed="true" title="在俯视 2D 和等距 2.5D 视角之间切换">视角：2.5D</button>
       <select id="boundaryMode" onchange="setBoundaryMode()" aria-label="边界显示"><option value="entity">边界：个体</option><option value="unity">边界：群体</option><option value="off">边界：关闭</option></select><span class="sep"></span>
       <button class="btn small" id="unitBtn" type="button" aria-pressed="false" title="右键圈选时选单个细胞还是整个个体（圈选时按住 Ctrl 临时切换）">圈选：细胞</button>
       <button class="btn small" id="pauseBtn" type="button" aria-pressed="false" title="暂停物种程序：没有指令的细胞只在脚下有食物时进食，其余全听你指挥">纯手动：关</button>
       <button class="btn" type="button" id="mapExpand" aria-pressed="false">全屏地图</button>
       <button class="btn" type="button" data-touch-mode aria-pressed="false">地图：拖动</button>
-      <span class="hint desktop-map-hint">左键拖动 · 右键圈选 · 右键单击下令</span>
+      <span class="hint desktop-map-hint">左键拖动 · Shift+左键旋转 · 右键圈选 · 右键单击下令</span>
+      <span class="hint" data-touch-hint>双指缩放、旋转</span>
     </div>
     <details class="legend"><summary>图例</summary><div class="legend-grid">
       <span class="group">地形</span><span><i class="t-grass"></i>草地</span><span><i class="t-forest"></i>森林</span><span><i class="t-desert"></i>沙漠</span><span><i class="t-tundra"></i>冻原</span><span id="knownLegend" hidden><i class="t-memory"></i>褪色＝记忆 · 空白＝未感知</span>
       <span class="group">资源与危险</span><span><i style="background:#56a86a"></i>食物</span><span><i style="background:#d6628c"></i>浆果 +2</span><span><i style="background:#ea622e"></i>熔岩 −5/步</span><span><i style="background:#9670b2"></i>尖刺 −2/步</span>
       <span class="group">方块与动物</span><span><i style="background:#967050"></i>木头</span><span><i style="background:#8e949c"></i>石头</span><span><i style="background:#d8c494"></i>沙子</span><span><i style="background:#d8cab2"></i>兔子</span><span><i style="background:#b28058"></i>鹿</span><span><i style="background:#707686"></i>狼</span>
       <span class="group">细胞</span><span><i style="background:#e7b073"></i>细胞（颜色＝玩家）</span><span><i class="ring"></i>个体边界</span><span><i class="ring" style="width:7px;height:7px"></i>装甲</span>
-    </div></details>
+    </div><button class="btn small" type="button" style="margin-top:12px" onclick="showDesignTab('manual');firstSteps.restart()">再看一遍新手引导</button></details>
   </section>
 
   <details class="panel"><summary><span class="panel-title">本地预览</span></summary>
@@ -200,6 +204,17 @@
 <script src="/world-view.js"></script>
 <script src="/world-view-models.js"></script>
 <script src="/world-view-25d.js"></script>
+<script src="/gl-meshes.js"></script>
+<script src="/gl-sculpt.js"></script>
+<script src="/gl-animals.js"></script>
+<script src="/gl-leaves.js"></script>
+<script src="/gl-nature.js"></script>
+<script src="/gl-shaders.js"></script>
+<script src="/gl-terrain.js"></script>
+<script src="/gl-scene.js"></script>
+<script src="/gl-renderer.js"></script>
+<script src="/world-view-3d.js"></script>
+<script src="/first-steps.js"></script>
 <script src="/command.js"></script>
 <script src="/flow-model.js"></script>
 <script src="/flow-editor.js"></script>
@@ -209,25 +224,13 @@
 let worldBreedMin=0,initialStateLoaded=false,profileDirty=false,profileWaiting=false,knownPlayerId=null,lastVisualSeq=null,chatWaiting=false,chatAccepted=false,chatDraft="",chatDraftSession=null,chatRequestId=null;
 const mapView = new CellWorldView.WorldView(document.getElementById('world'), document.getElementById('zoomLabel'), {effectsEnabled:true});
 CellWorldView.attachOrganismTooltip(mapView, document.getElementById('organismTooltip'));
-CellWorldView.attachViewModeButton(mapView, document.getElementById('viewModeBtn'));
+CellWorldView.attachViewModeButton(mapView, document.getElementById('viewModeBtn'), '2.5d');
 function syncEffectsButton(){const button=document.getElementById('effectsBtn');button.textContent='动态：'+(mapView.effectsEnabled?'开':'关');button.setAttribute('aria-pressed',String(mapView.effectsEnabled))}
-function focusMyCells(){
-  const d=mapView.data;if(!d||!d.myPlayer)return;
-  let best=-1,dist=Infinity;
-  for(let i=0;i<d.owners.length;i++){
-    if(d.owners[i]!==d.myPlayer || (d.seen && d.seen[i]!==1))continue;
-    const x=i%d.width,y=Math.floor(i/d.width),value=(x-mapView.centerX)**2+(y-mapView.centerY)**2;
-    if(value<dist){best=i;dist=value}
-  }
-  if(best<0)return;
-  mapView.centerX=best%d.width+.5;mapView.centerY=Math.floor(best/d.width)+.5;
-  mapView.setZoom(Math.max(4,mapView.zoom));
-}
 function setBoundaryMode(){mapView.setBoundaryMode($('boundaryMode').value)}
 function toggleEffects(){mapView.setEffectsEnabled(!mapView.effectsEnabled);syncEffectsButton()}
 syncEffectsButton();
 const $=id=>document.getElementById(id);
-const overlay = new CellMapOverlay.MapOverlay({frame:document.querySelector('.lab .map-frame'),colorFor:CellWorldView.defaultColor,send:sendChat,avoid:[$('commandBar'),$('extinctNotice')],isBlocked:()=>macroEditor.isOpen||speciesEditor.isOpen});
+const overlay = new CellMapOverlay.MapOverlay({frame:document.querySelector('.lab .map-frame'),colorFor:CellWorldView.defaultColor,send:sendChat,avoid:[$('commandBar'),$('extinctNotice'),$('firstSteps')],isBlocked:()=>macroEditor.isOpen||speciesEditor.isOpen});
 function setMessage(id,text,error=false){const el=$(id);el.textContent=text;el.classList.toggle('error',error)}
 async function api(path,body){const opts=body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};const r=await fetch(path,opts);if(!r.ok)throw new Error('服务暂不可用 ('+r.status+')');return r.json()}
 let generatedTimer=null,generatedRevision=0,generatedDirty=false,generatedDraft=null;
@@ -255,8 +258,11 @@ $('mapExpand').addEventListener('click', event => {
 });
 const commander=new CellCommand.Commander({view:mapView,frame:document.querySelector('.lab .map-frame'),bar:$('commandBar'),post:api,unitButton:$('unitBtn'),pauseButton:$('pauseBtn'),isBlocked:()=>macroEditor.isOpen||speciesEditor.isOpen});
 const macroEditor=new CellMacroEditor.MacroEditor({list:$('macroList'),dialog:$('flowDialog'),codeDialog:$('macroCodeDialog'),message:$('macroMessage'),check:(macro,as)=>api('/api/macros/check',as?{macro,as}:{macro}),onChange:macros=>commander.setMacros(macros)});
-const speciesEditor=new CellSpeciesEditor.SpeciesEditor({presets:$('presets'),label:$('presetLabel'),outline:$('speciesOutline'),dialog:$('speciesDialog'),settings:$('speciesSettings'),message:$('actionMessage'),api,onChange:()=>scheduleGenerated(),onApplied:()=>refresh()});
+const speciesEditor=new CellSpeciesEditor.SpeciesEditor({presets:$('presets'),label:$('presetLabel'),outline:$('speciesOutline'),dialog:$('speciesDialog'),settings:$('speciesSettings'),message:$('actionMessage'),api,onChange:()=>scheduleGenerated(),onApplied:()=>{firstSteps.applied();refresh()}});
 const MODE_NAMES={mixed:'混合模式',auto:'自动模式',manual:'手动模式'},MODE_NOTES={auto:'这个服务器是自动模式：生物只由物种程序控制，不能圈选下令。宏仍可编辑，留到混合或手动模式的服务器上用。',manual:'这个服务器是手动模式：物种程序不会在世界里运行，细胞只听你的指挥（没有指令的细胞只在脚下有食物时进食）。下面的物种设计仍可在本地预览。'};
+const firstSteps=new CellFirstSteps.FirstSteps({card:$('firstSteps'),targets:{design:[$('presets'),$('applyBtn')],edit:[$('speciesOutline')]},storage:(()=>{try{return localStorage}catch(_){return null}})()});
+/* Not in a manual world (no species programs there), nor on top of the command bar. */
+function renderFirstSteps(s,ownCount){const others=(s.players||[]).filter(p=>p.player_id!==s.player_id&&p.cells>0),me=(s.players||[]).find(p=>p.player_id===s.player_id);firstSteps.update({ready:ownCount>0&&$('commandBar').hidden&&!(s.command&&s.command.mode==='manual'),color:me?me.color:'',rival:others.length?{name:others[0].name,color:others[0].color}:null})}
 function renderMode(s){const mode=s.connected&&s.command?s.command.mode:'mixed',note=$('modeNote');note.hidden=!MODE_NOTES[mode];note.textContent=MODE_NOTES[mode]||''}
 async function loadMacros(){try{const r=await api('/api/macros');macroEditor.setLibrary(r.vocabulary,r.builtin)}catch(e){$('macroList').textContent='无法载入宏：'+e.message}}
 async function applyConfig(){setBusy('applyBtn',true,'正在应用…');try{await speciesEditor.apply()}catch(e){setMessage('actionMessage','应用失败：'+e.message,true)}finally{setBusy('applyBtn',false)}}
@@ -265,10 +271,14 @@ async function applyCode(){try{const r=await api('/api/rules',{source:$('editor'
 async function applyService(){try{const r=await api('/api/service/apply',{url:$('serviceUrl').value.trim()});if(!r.ok)throw new Error(r.error);setMessage('advancedMessage','模型控制已启用；连接世界后等待服务响应。');await refresh()}catch(e){setMessage('advancedMessage','无法启用：'+e.message,true)}}
 async function saveProfile(){try{$('profileBtn').disabled=true;const r=await api('/api/profile',{name:$('pname').value.trim(),color:$('pcolor').value});if(!r.ok)throw new Error(r.error);profileWaiting=!!r.pending;profileDirty=false;$('profileMessage').textContent=r.pending?'等待服务器确认…':'已保存，连接时生效。';await refresh()}catch(e){$('profileMessage').textContent='保存失败：'+e.message}finally{if(!profileWaiting)$('profileBtn').disabled=false}}
 async function doConnect(){let url=$('srvUrl').value.trim();if(!/^wss?:\/\//i.test(url))url='ws://'+url;try{const profile=await api('/api/profile',{name:$('pname').value.trim(),color:$('pcolor').value});if(!profile.ok)throw new Error(profile.error);profileDirty=false;const r=await api('/api/connect',{url,name:$('pname').value.trim()});if(!r.ok)throw new Error(r.error);$('connectionError').textContent='正在连接…';await refresh()}catch(e){$('connectionError').textContent='连接失败：'+e.message}}
-let hadCells=false;
+let hadCells=false,focusedPlayerId=null;   // the camera goes to each new species of yours once
 async function reseed(){$('reseedBtn').disabled=true;try{await api('/api/disconnect',{});for(let k=0;k<20&&(await api('/api/state')).connected;k++)await new Promise(r=>setTimeout(r,250));hadCells=false;await doConnect()}catch(e){$('connectionError').textContent=e.message}finally{$('reseedBtn').disabled=false}}
 async function doDisconnect(){try{await api('/api/disconnect',{});$('connectionError').textContent='正在断开…'}catch(e){$('connectionError').textContent=e.message}}
-function drawWorld(s){const w=s.world_w||256,h=s.world_h||256;if(!s.owner_b64)return;const owners=CellWorldView.intArrayFromBase64(s.owner_b64,4),types=CellWorldView.intArrayFromBase64(s.type_b64,2),bonds=s.bonds_b64?CellWorldView.bytesFromBase64(s.bonds_b64):null,organisms=s.organism_b64?CellWorldView.intArrayFromBase64(s.organism_b64,4):null,food=CellWorldView.bytesFromBase64(s.food_b64),seen=s.seen_b64?CellWorldView.bytesFromBase64(s.seen_b64):null,biomes=s.biome_b64?CellWorldView.bytesFromBase64(s.biome_b64):null,materials=s.material_b64?CellWorldView.bytesFromBase64(s.material_b64):null,blocks=s.blocks_b64?CellWorldView.bytesFromBase64(s.blocks_b64):null,fauna=s.fauna_b64?CellWorldView.bytesFromBase64(s.fauna_b64):null,colors={'-1':'#6B7280'};for(const p of (s.players||[]))colors[p.player_id]=p.color;let events=[];const seq=Number(s.visual_seq)||0;if(lastVisualSeq!==null&&seq>lastVisualSeq){const batches=(s.visual_events||[]).filter(b=>b.seq>lastVisualSeq);if(batches.length)events=batches[batches.length-1].events||[]}lastVisualSeq=seq;mapView.update({width:w,height:h,owners,types,bonds,organisms,myPlayer:s.player_id,food,foodScale:12,colors,seen,biomes,materials,blocks,fauna},events)}
+/* Hand the map to the view: when the world took a step, or a player changed colour. */
+let mapVersion=null,mapLayers=null,mapColors='';
+function drawWorld(s){const colors={'-1':'#6B7280'};for(const p of (s.players||[]))colors[p.player_id]=p.color;const key=JSON.stringify(colors),fresh=!!s.layers.owner&&(mapVersion===null||s.map_version>mapVersion);if(fresh){mapLayers=s.layers;mapVersion=s.map_version}else if(!mapLayers||key===mapColors)return;mapColors=key;
+let events=[];const seq=Number(s.visual_seq)||0;if(lastVisualSeq!==null&&seq>lastVisualSeq){const batches=(s.visual_events||[]).filter(b=>b.seq>lastVisualSeq);if(batches.length)events=batches[batches.length-1].events||[]}lastVisualSeq=seq;const l=mapLayers;
+mapView.update({width:s.world_w,height:s.world_h,owners:l.owner,types:l.type,bonds:l.bonds,organisms:l.organism,energy:l.energy,myPlayer:s.player_id,food:l.food,foodScale:12,colors,seen:l.seen||null,biomes:l.biome,materials:l.material,blocks:l.blocks,fauna:l.fauna},events)}
 /* World chat lives in the map overlay (shared/map-overlay.js): it sends, this page confirms. */
 async function sendChat(text){if(chatWaiting)throw new Error('上一条消息还在发送');chatWaiting=true;chatAccepted=false;chatDraft=text;chatDraftSession=lastChatSession;try{const r=await api('/api/chat',{text});if(!r.ok)throw new Error(r.error);chatRequestId=r.request_id;chatAccepted=true;refresh()}catch(e){chatWaiting=false;throw e}}
 let lastChatSession=null;
@@ -276,16 +286,19 @@ function renderChat(s){const messages=Array.isArray(s.chat_messages)?s.chat_mess
 if(chatWaiting&&chatAccepted){const result=s.chat_last_result,received=messages.some(m=>m.request_id===chatRequestId&&m.player_id===s.player_id);if(received||(result&&result.request_id===chatRequestId)||session!==chatDraftSession){chatWaiting=false;chatAccepted=false;if(!received)overlay.fail(chatDraft,(result&&result.error)||'连接已改变，消息未确认。')}}
 const available=!!(s.connected&&s.chat_available),busy=chatWaiting||!!s.chat_pending;overlay.setComposer(available&&!busy,busy?'正在发送…':!s.connected?'连接世界后可发言。':!s.chat_available?'此服务器不支持公屏聊天，请更新服务端。':'所有在线玩家都能看到；每条最多 200 字。')}
 function renderStandings(s){overlay.setStandings(s.connected?s.leaderboard:null,s.connected?s.players||[]:[],s.player_id)}
-function perceptionLabel(p){if(!p||p.model==='legacy')return'经典 · 全图可见';if(p.model==='radius')return'半径感知 · 半径 '+p.radius;if(p.model==='blanket')return'毯感知 · 外部半径 '+p.external_radius;return p.model}
+function perceptionLabel(p){if(!p||p.model==='legacy')return'全图可见';if(p.model==='radius')return'半径感知 · 半径 '+p.radius;if(p.model==='blanket')return'毯感知 · 外部半径 '+p.external_radius;return p.model}
 function renderWorldRules(s){const r=s.world_rules||{};if(!s.connected||r.reproduce_min_energy===undefined){$('worldRules').textContent='世界规则 · 连接后显示';worldBreedMin=0}else{worldBreedMin=Math.max(r.reproduce_min_energy,r.reproduce_cost||0);$('worldRules').innerHTML='';const parts=[['繁殖 ≥',worldBreedMin],['消耗',r.reproduce_cost],['新生',r.child_energy],['移动',r.move_cost],['推方块 +',r.push_cost ?? 0],['破坏',r.block_attack_cost ?? r.attack_cost],['进食 +',r.eat_gain],...(r.bonded_eat_bonus?[['相连进食 +',r.bonded_eat_bonus]]:[])];$('worldRules').append('世界规则 · ');parts.forEach(([k,v],i)=>{if(i)$('worldRules').append(' · ');const b=document.createElement('b');b.textContent=v;$('worldRules').append(k+' ',b)});if(r.reproduce_enabled===false)$('worldRules').append(' · 繁殖暂停')}}
-function renderWorldInfo(s){renderWorldRules(s);const badge=$('worldBadge');if(s.connected&&s.perception){badge.textContent=(s.world_name?s.world_name+' · ':'')+perceptionLabel(s.perception)+(s.command&&MODE_NAMES[s.command.mode]?' · '+MODE_NAMES[s.command.mode]:'');badge.hidden=false}else badge.hidden=true;$('knownLegend').hidden=!s.seen_b64;if(s.client_version)$('appVersion').textContent=' · v'+s.client_version}
-async function refresh(){try{const s=await api('/api/state');renderWorldInfo(s);if(!initialStateLoaded){$('srvUrl').value=s.server_url||$('srvUrl').value;$('pname').value=s.player_name||$('pname').value;if(s.player_color)$('pcolor').value=s.player_color;if(s.controller_endpoint)$('serviceUrl').value=s.controller_endpoint;if(s.species_design)speciesEditor.restore(s.species_design);initialStateLoaded=true}
+function renderWorldInfo(s){renderWorldRules(s);const badge=$('worldBadge');if(s.connected&&s.perception){badge.textContent=(s.world_name?s.world_name+' · ':'')+perceptionLabel(s.perception)+(s.command&&MODE_NAMES[s.command.mode]?' · '+MODE_NAMES[s.command.mode]:'');badge.hidden=false}else badge.hidden=true;$('knownLegend').hidden=!s.partial;if(s.client_version)$('appVersion').textContent=' · v'+s.client_version}
+/* wait: let the answer come with the next step of the world. False when the client does not answer. */
+async function readState(wait){const r=await fetch('/api/state?format=binary'+(wait&&mapVersion!==null?'&since='+mapVersion:''));if(!r.ok)throw new Error('服务暂不可用 ('+r.status+')');return CellWorldView.readFrame(await r.arrayBuffer())}
+async function refresh(wait=false){try{const s=await readState(wait);renderWorldInfo(s);if(!initialStateLoaded){$('srvUrl').value=s.server_url||$('srvUrl').value;$('pname').value=s.player_name||$('pname').value;if(s.player_color)$('pcolor').value=s.player_color;if(s.controller_endpoint)$('serviceUrl').value=s.controller_endpoint;if(s.species_design)speciesEditor.restore(s.species_design);initialStateLoaded=true}
 if(s.player_id&&s.player_id!==knownPlayerId){knownPlayerId=s.player_id;if(!profileDirty){$('pname').value=s.player_name||$('pname').value;if(s.player_color)$('pcolor').value=s.player_color}}if(profileWaiting&&!s.profile_pending){profileWaiting=false;$('profileBtn').disabled=false;if(s.profile_error){$('profileMessage').textContent='保存失败：'+s.profile_error}else{$('profileMessage').textContent=profileDirty?'资料已更新；当前还有未保存的修改。':'昵称与颜色已更新。';if(!profileDirty){$('pname').value=s.player_name;if(s.player_color)$('pcolor').value=s.player_color}}}$('profileBtn').disabled=!!(s.profile_pending||s.connecting);
 $('conn').classList.toggle('online',s.connected);$('connText').textContent=s.connected?'已连接世界':s.connecting?'正在连接':'未连接';$('connectBtn').disabled=!!(s.connected||s.connecting);$('connectionError').textContent=s.connection_error?'连接失败：'+s.connection_error:s.connected?'已连接到 '+s.server_url:'';$('liveTag').textContent=s.connected?'实时':'离线';$('liveTag').classList.toggle('live',!!s.connected);$('tick').textContent=s.connected?s.tick:'—';$('controllerType').textContent='控制器 '+(s.controller_type||'—');$('sense').textContent=s.last_sense_tick>=0?'t'+s.last_sense_tick+' · '+s.last_sense_cells+' cells':'—';$('execMs').textContent=s.last_exec_ms!=null?s.last_exec_ms.toFixed(0)+' ms':'—';$('execError').textContent=s.last_exec_error||'';$('log').textContent=(s.log||[]).map(([t,m])=>'['+t+'] '+m).join('\n');
 $('serviceStatus').textContent=s.controller_type==='本地模型'?(s.last_exec_error?'服务错误：'+s.last_exec_error:s.last_exec_ms!=null?'最近一次响应：'+s.last_exec_ms.toFixed(0)+' ms':'已启用；等待世界观察数据。'):'';
-renderChat(s);if(!s.connected&&lastVisualSeq!==null){lastVisualSeq=null;mapView.clearEffects()}const mine=(s.players||[]).find(p=>p.player_id===s.player_id);$('ownCells').textContent=s.connected?(mine?mine.cells:0):'—';$('ownEnergy').textContent=s.connected?(mine?mine.energy:0):'—';const ownCount=s.connected&&mine?mine.cells:0;if(!s.connected)hadCells=false;else if(ownCount>0)hadCells=true;$('extinctNotice').hidden=!(s.connected&&hadCells&&ownCount===0);$('worldEmpty').hidden=!!(s.connected&&s.view_b64);if(s.connected&&s.view_b64)drawWorld(s);commander.update(s);renderMode(s);renderStandings(s)
-}catch(e){$('conn').classList.remove('online');$('connText').textContent='客户端未响应'}}
-async function init(){await loadSpecies();await loadMacros();try{const r=await api('/api/rules');$('editor').value=r.source||''}catch(e){}await refresh();scheduleGenerated();setInterval(refresh,1200)}
+renderChat(s);if(!s.connected&&lastVisualSeq!==null){lastVisualSeq=null;mapView.clearEffects()}const mine=(s.players||[]).find(p=>p.player_id===s.player_id);$('ownCells').textContent=s.connected?(mine?mine.cells:0):'—';$('ownEnergy').textContent=s.connected?(mine?mine.energy:0):'—';const ownCount=s.connected&&mine?mine.cells:0;if(!s.connected)hadCells=false;else if(ownCount>0)hadCells=true;$('extinctNotice').hidden=!(s.connected&&hadCells&&ownCount===0);$('worldEmpty').hidden=!!(s.connected&&s.has_map);if(s.connected&&s.has_map){drawWorld(s);if(s.player_id!==focusedPlayerId&&mapView.focusOwn(true))focusedPlayerId=s.player_id}commander.update(s);renderFirstSteps(s,ownCount);renderMode(s);renderStandings(s);return true
+}catch(e){$('conn').classList.remove('online');$('connText').textContent='客户端未响应';return false}}
+async function follow(){for(;;){const ok=await refresh(true);await new Promise(r=>setTimeout(r,!ok||mapVersion===null||document.hidden?1200:20))}}
+async function init(){await loadSpecies();await loadMacros();try{const r=await api('/api/rules');$('editor').value=r.source||''}catch(e){}await refresh();scheduleGenerated();follow()}
 init();
 </script>
 </body>
