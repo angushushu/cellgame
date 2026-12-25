@@ -1,8 +1,9 @@
 """Local console HTTP server (player console page).
 
-Serves console.html plus a small JSON API the page polls once a second:
+Serves console.html plus a small JSON API:
   GET  /                     console page
-  GET  /api/state            connection, tick, players, world view, log
+  GET  /api/state            connection, tick, players, world view, log; with ?since=<map_version> it waits for
+                             the next step of the world, with ?format=binary it is a frame (state_frame.py)
   GET  /api/species?name=X   one of the bundled example rule files
   POST /api/rules            {source} -> load into the executor
   POST /api/submit           {species_name} -> submit loaded rules
@@ -16,22 +17,23 @@ Serves console.html plus a small JSON API the page polls once a second:
   GET  /api/macros           macro words and the built-in macros
   POST /api/select, /api/orders, /api/program, /api/macros/check   real-time command (orders.py)
 
-Page <-> backend is plain HTTP polling (1s). No second WebSocket: the
-page is local, polling is simpler and robust, and the tick is 3s anyway.
+Page <-> backend is plain HTTP. No second WebSocket: the page asks for the
+state again as soon as it has one, and the answer waits for the next tick.
 """
 import asyncio
-import base64
 import json
 import os
 import threading
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 import numpy as np
 
 from .macros import builtin_macros, vocabulary
 from .orders import COMMAND_ROUTES, command_route
 from .preview import run_preview_isolated
+from .state_frame import WAIT_SECONDS, as_text, map_layers, pack_frame
 from cellgame.species.composer import FORMATIONS
 from cellgame.species import flow_design
 from cellgame.shared.profiles import default_color, validate_profile
@@ -62,7 +64,8 @@ class ConsoleServer:
         self.httpd = None
 
     # -- API helpers ---------------------------------------------------------
-    def state_payload(self):
+    def state_payload(self, since=None):
+        """The state and the map layers; no layers when the page already has this version of the map."""
         st = self.state
         with st.lock:
             world = st.world
@@ -96,52 +99,21 @@ class ConsoleServer:
             chat_last_result = st.chat_last_result
             manifest = st.manifest
             constraints = dict(st.constraints)
-            known = st.known
-            seen = None if st.seen is None else st.seen.copy()
-        view_b64 = None
-        owner_b64 = None
-        type_b64 = None
-        food_b64 = None
-        biome_b64 = None
-        material_b64 = None
-        blocks_b64 = None
-        fauna_b64 = None
-        bonds_b64 = None
-        organism_b64 = None
+            # The map shows what the player knows; the statistics only what it sees now.
+            stats_world, world = st.world, (st.known if st.known is not None else st.world)
+            version, partial = st.map_version, st.seen is not None
+            layers = map_layers(world, st.seen) if world is not None and since != version else {}
         stats = []
-        seen_b64 = None
-        # The map shows what the player knows; the statistics only what it sees now.
-        stats_world, world = world, (known if known is not None else world)
-        if seen is not None:
-            seen_b64 = base64.b64encode(seen.tobytes()).decode("ascii")
-        if world is not None:
-            # 1 byte per cell: species id (mod 256) -- the page colors it
-            view_b64 = base64.b64encode(
-                (world.species.astype(np.uint8)).tobytes()).decode("ascii")
-            owner_b64 = base64.b64encode(world.owner.astype("<i4").tobytes()).decode("ascii")
-            type_b64 = base64.b64encode(world.cell_type.astype("<i2").tobytes()).decode("ascii")
-            bonds_b64 = base64.b64encode(world.bonds.tobytes()).decode("ascii")
-            biome_b64 = base64.b64encode(world.env_biome.tobytes()).decode("ascii")
-            material_b64 = base64.b64encode(world.env_material.tobytes()).decode("ascii")
-            blocks_b64 = base64.b64encode(world.blocks.tobytes()).decode("ascii")
-            fauna_b64 = base64.b64encode(world.fauna.tobytes()).decode("ascii")
-            organism_b64 = base64.b64encode(world.organism.astype("<i4").tobytes()).decode("ascii")
-            # 1 byte per cell: food amount, scaled (0 = none)
-            food_b64 = base64.b64encode(
-                np.clip(world.env_food * 12, 0, 255).astype(np.uint8)
-                .tobytes()).decode("ascii")
-            owners, counts = np.unique(stats_world.owner, return_counts=True)
-            for o, c in zip(owners.tolist(), counts.tolist()):
-                if o <= 0:
-                    continue
-                mask = stats_world.owner == o
-                profile = players.get(int(o), {})
+        if stats_world is not None:
+            owned = stats_world.owner > 0
+            owners, energies = stats_world.owner[owned], stats_world.energy[owned]
+            cells, energy = np.bincount(owners), np.bincount(owners, weights=energies)
+            for o in np.flatnonzero(cells).tolist():
+                profile = players.get(o, {})
                 stats.append({
-                    "player_id": int(o),
-                    "name": profile.get("name", f"#{int(o)}"),
-                    "color": profile.get("color", default_color(int(o))),
-                    "cells": int(c),
-                    "energy": int(stats_world.energy[mask].sum()),
+                    "player_id": o, "name": profile.get("name", f"#{o}"),
+                    "color": profile.get("color", default_color(o)),
+                    "cells": int(cells[o]), "energy": int(energy[o]),
                 })
         return {
             "connected": connected,
@@ -167,11 +139,7 @@ class ConsoleServer:
             "world_rules": {key: constraints[key] for key in WORLD_RULE_KEYS if key in constraints},
             "players": stats,
             "leaderboard": leaderboard,
-            "view_b64": view_b64,
-            "owner_b64": owner_b64,
-            "type_b64": type_b64, "bonds_b64": bonds_b64, "organism_b64": organism_b64,
-            "food_b64": food_b64, "biome_b64": biome_b64, "material_b64": material_b64, "blocks_b64": blocks_b64,
-            "fauna_b64": fauna_b64, "seen_b64": seen_b64,
+            "map_version": version, "has_map": world is not None, "partial": partial,
             "world_w": world.w if world is not None else 256,
             "world_h": world.h if world is not None else 256,
             "log": [[t, m] for t, m in log[-50:]],
@@ -184,7 +152,17 @@ class ConsoleServer:
             "controller_endpoint": controller_endpoint,
             "species_design": species_design,
             "command": st.orders.snapshot(),
-        }
+        }, layers
+
+    def state_reply(self, query):
+        """Body and content type of GET /api/state."""
+        since = int(query["since"][0]) if query.get("since", [""])[0].isdigit() else None
+        if since is not None:
+            self.state.wait_for_map(since, WAIT_SECONDS)
+        state, layers = self.state_payload(since)
+        if query.get("format") == ["binary"]:
+            return pack_frame(state, layers), "application/octet-stream"
+        return json.dumps({**state, **as_text(layers)}), "application/json"
 
     def start(self):
         srv = self
@@ -235,7 +213,6 @@ class ConsoleServer:
                     with open(os.path.join(here, "guide.html"), "rb") as f:
                         self._send(200, f.read(), "text/html; charset=utf-8")
                 elif self.path.startswith("/api/organism?"):
-                    from urllib.parse import parse_qs, urlsplit
                     try:
                         params = parse_qs(urlsplit(self.path).query)
                         x, y = int(params["x"][0]), int(params["y"][0])
@@ -260,8 +237,9 @@ class ConsoleServer:
                     self._send(200, json.dumps(protocol_schema()), "application/schema+json")
                 elif self.path == "/api/macros":
                     self._send(200, json.dumps({"vocabulary": vocabulary(), "builtin": builtin_macros()}))
-                elif self.path == "/api/state":
-                    self._send(200, json.dumps(srv.state_payload()))
+                elif self.path.partition("?")[0] == "/api/state":
+                    body, content_type = srv.state_reply(parse_qs(self.path.partition("?")[2]))
+                    self._send(200, body, content_type)
                 elif self.path == "/api/rules":
                     self._send(200, json.dumps(
                         {"source": srv.state.custom_rules_source or srv.state.rules_source}))
@@ -270,8 +248,7 @@ class ConsoleServer:
                                                 "formations": {name: sorted([list(cell) for cell in cells])
                                                                for name, cells in FORMATIONS.items()}}))
                 elif self.path.startswith("/api/species"):
-                    from urllib.parse import urlparse, parse_qs
-                    name = parse_qs(urlparse(self.path).query).get("name", ["grazer"])[0]
+                    name = parse_qs(urlsplit(self.path).query).get("name", ["grazer"])[0]
                     safe = "".join(c for c in name if c.isalnum() or c in "_-")
                     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
                     path = os.path.join(root, "species", f"{safe}.py")

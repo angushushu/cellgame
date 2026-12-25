@@ -13,6 +13,13 @@ kind has nearly died out.
 """
 import math
 
+# The starting world; server.properties and the command line override both.
+# On 256x256 with moves at 2, the species that never moves won nearly every
+# game and few species ever met (tests/balance_benchmark.py, measured in
+# docs/GAMEPLAY_zh.md). Worlds that import on_epoch do not inherit these.
+MANIFEST = {"world": {"width": 128, "height": 128}}
+WORLD_PARAMETERS = {"move_cost": 1}
+
 PLANT_GROWTH = 10   # percent growth rate of plants per epoch; 0 turns it off
 TREE_GROWTH = 300   # sapling attempts per epoch; 0 turns it off
 WILDLIFE = 4        # migrants per epoch for animal kinds near extinction; 0 = none
@@ -57,7 +64,7 @@ def after_actions(events, world_view, tick):
 
 def before_ecology(world_view, tick):
     import numpy as np
-    data = world_view.get_region(0, 0, world_view.width, world_view.height)
+    data = world_view.get_region(0, 0, world_view.width, world_view.height, fields=("env_material", "owner"))
     material, owner = data["env_material"], data["owner"]
     ys, xs = np.where((owner != 0) & ((material == 2) | (material == 3)))
     return [{"type": "adjust_energy", "x": int(x), "y": int(y),

@@ -1,12 +1,10 @@
 """Small per-cell adapter. Each method returns an intention, not an effect."""
-from dataclasses import dataclass
-from typing import ClassVar
-
 import numpy as np
 
 from cellgame.shared import observation as obs_format
 from cellgame.shared.models import Action
 from cellgame.shared.protocol import integer_rows
+from cellgame.species.sight import AROUND, Neighbor, Percept, Sight  # noqa: F401 (part of the API)
 
 # Per-cell memory for worlds that provide stable cell IDs. Lives as long as the
 # local rule process; entries are dropped when their cell is no longer observed.
@@ -26,117 +24,30 @@ def prune_memory(live_ids):
         del _MEMORY[cid]
 
 
-@dataclass(frozen=True)
-class Percept:
-    """One perceived tile, relative to the observing cell (observation v2)."""
-    EMPTY: ClassVar[int] = obs_format.EMPTY
-    MINE_BONDED: ClassVar[int] = obs_format.MINE_BONDED
-    MINE: ClassVar[int] = obs_format.MINE
-    ENEMY: ClassVar[int] = obs_format.OTHER
-    HIDDEN: ClassVar[int] = obs_format.HIDDEN
-    OUTSIDE: ClassVar[int] = obs_format.OUTSIDE
-
-    dx: int
-    dy: int
-    occupant: int
-    species: int
-    cell_type: int
-    state: int
-    energy: int
-    food: float
-    temp: float
-    env_visible: bool = True
-    material: int | None = None
-    biome: int | None = None
-    block: int | None = None
-    animal: int | None = None  # 0 none, 1 rabbit, 2 deer, 3 wolf
-    # None is reserved to the legacy adapter, which lacks visibility metadata.
-
-    @property
-    def direction(self):
-        return (self.dx, self.dy)
-
-    @property
-    def in_bounds(self):
-        return self.occupant != self.OUTSIDE
-
-    @property
-    def is_empty(self):
-        return self.occupant == self.EMPTY
-
-    @property
-    def is_mine(self):
-        return self.occupant in (self.MINE, self.MINE_BONDED)
-
-    @property
-    def is_bonded(self):
-        return self.occupant == self.MINE_BONDED
-
-    @property
-    def is_enemy(self):
-        return self.occupant == self.ENEMY
-
-    @property
-    def is_animal(self):
-        """A wild animal stands here: it blocks moves and births; ATTACK hunts it."""
-        return bool(self.animal)
-
-    @property
-    def is_hidden(self):
-        """Occupied by another player's cell whose details are hidden."""
-        return self.occupant == self.HIDDEN
-
-
 RESULT_NAMES = ("ok", "invalid", "no_energy", "duplicate", "disabled", "blocked",
                 "contested", "interrupted", "role")
 ROLE_NAMES = {obs_format.BOUNDARY: "boundary", obs_format.INTERIOR: "interior"}
 
 
-def _percept(row, layers=None):
-    layers = layers if bool(row["env_visible"]) and layers is not None else (None, None, None, None)
-    return Percept(int(row["dx"]), int(row["dy"]), int(row["occupant"]), int(row["species"]),
-                   int(row["type"]), int(row["state"]), int(row["energy"]),
-                   float(row["food"]), float(row["temp"]), bool(row["env_visible"]), *layers)
-
-
-@dataclass(frozen=True)
-class Neighbor:
-    dx: int
-    dy: int
-    in_bounds: bool
-    is_mine: bool
-    species: int
-    cell_type: int
-    state: int
-    energy: int
-    food: float
-    is_bonded: bool = False
-    material: int | None = None
-    biome: int | None = None
-    observed: bool = True
-    block: int | None = None
-
-    @property
-    def is_empty(self):
-        return self.observed and self.in_bounds and self.species == 0
-
-    @property
-    def is_enemy(self):
-        return self.in_bounds and self.species != 0 and not self.is_mine
-
-
 class Cell:
-    def __init__(self, row, neighbors, env, constraints, tick=None, cell_id=None, percepts=None,
-                 role=None, last_result=None, layers=None, entity_id=None, world_run=""):
+    """One of the player's own cells: what it knows and what it can do.
+
+    ``sight`` and ``index`` say where this cell's percepts are; legacy worlds
+    have none and offer only the 3x3 window in ``neighbors`` and ``env``."""
+
+    def __init__(self, row, neighbors, env, constraints, tick=None, cell_id=None, sight=None, index=0,
+                 role=None, last_result=None, entity_id=None, world_run=""):
         self.x, self.y, self.cell_type, self.state, self.energy = map(int, row)
         self.id = cell_id
         self.entity_id = entity_id
         self.world_run = world_run
-        self._layers = layers or {}
         self.role = role                # "boundary" / "interior" in blanket worlds, else None
         self.last_result = last_result  # outcome of this cell's previous action, e.g. "blocked"
-        self._percept_rows = percepts
-        self._percept_cache = None
+        self._sight, self._index = sight, index
+        self._offsets = None
+        self._seen = {}
+        self._percepts = None
+        self._surrounding = None
         self.food_here = float(env[1])
         self.bonds = int(env[11]) if len(env) > 11 else 0
         self.neighbors = neighbors
@@ -147,19 +58,22 @@ class Cell:
 
     def percepts(self):
         """Perceived in-bounds tiles (observation v2); [] in legacy worlds."""
-        if self._percept_rows is None:
+        if self._sight is None:
             return []
-        if self._percept_cache is None:
-            self._percept_cache = {(int(r["dx"]), int(r["dy"])): _percept(
-                r, self._layers.get((self.x + int(r["dx"]), self.y + int(r["dy"])))) for r in self._percept_rows}
-        return [p for p in self._percept_cache.values() if p.in_bounds]
+        if self._percepts is None:
+            self._percepts = [p for p in self._sight.percepts(self._index) if p.in_bounds]
+        return list(self._percepts)
 
     def sense(self, dx, dy):
         """The Percept at an offset, or None if that tile was not perceived."""
-        self.percepts()
-        if self._percept_cache is None:
+        if self._sight is None:
             return None
-        return self._percept_cache.get((dx, dy))
+        if (dx, dy) not in self._seen:
+            if self._offsets is None:
+                self._offsets = self._sight.offsets(self._index)
+            row = self._offsets.get((dx, dy))
+            self._seen[dx, dy] = None if row is None else self._sight.percept(row)
+        return self._seen[dx, dy]
 
     @property
     def material_here(self):
@@ -179,50 +93,60 @@ class Cell:
         return _MEMORY.setdefault(self.id, {})
 
     def surrounding(self):
+        """The eight Neighbors; a new list each time, computed once per tick."""
+        if self._surrounding is None:
+            self._surrounding = self._look_around()
+        return list(self._surrounding)
+
+    def _look_around(self):
+        near, env = np.asarray(self.neighbors).tolist(), np.asarray(self.env).tolist()
+        width, height = self.constraints["world_w"], self.constraints["world_h"]
+        sight, bonds, fed = self._sight, self.bonds, len(env) >= 11
+        if sight is None:
+            rows, material, biome, block = [0] * 9, (None,), (None,), (None,)
+        else:
+            rows = sight.window(self._index)
+            material, biome, block = map(sight.column, ("material", "biome", "block"))
         result = []
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if dx == dy == 0:
-                    continue
-                x, y = self.x + dx, self.y + dy
-                valid = 0 <= x < self.constraints["world_w"] and 0 <= y < self.constraints["world_h"]
-                k = ((dy + 1) * 3 + dx + 1) * 5
-                own, species, kind, state, energy = map(int, self.neighbors[k:k+5])
-                food = float(self.env[2 + (dy + 1) * 3 + dx + 1]) if len(self.env) >= 11 and valid else 0.0
-                direction_index = (dy + 1) * 3 + dx + 1
-                bit = direction_index if direction_index < 4 else direction_index - 1
-                p = self.sense(dx, dy)
-                result.append(Neighbor(dx, dy, valid, bool(own), species, kind, state, energy, food,
-                                       bool(self.bonds & (1 << bit)), p.material if p else None, p.biome if p else None,
-                                       self._percept_rows is None or p is not None, p.block if p else None))
+        for dx, dy, slot, bit in AROUND:
+            inside = 0 <= self.x + dx < width and 0 <= self.y + dy < height
+            own, species, kind, state, energy = near[slot * 5:slot * 5 + 5]
+            row = rows[slot]
+            known = row >= 0
+            result.append(tuple.__new__(Neighbor, (  # in the order of Neighbor's fields
+                dx, dy, inside, bool(own), species, kind, state, energy, env[2 + slot] if fed and inside else 0.0,
+                bool(bonds & bit), material[row] if known else None, biome[row] if known else None, known,
+                block[row] if known else None)))
         return result
 
     @property
     def boundary_directions(self):
         """Directions leading outside this bonded component (including the world edge)."""
-        return [(n.dx, n.dy) for n in self.surrounding()
-                if (self.x + n.dx, self.y + n.dy) not in self._entity_positions]
+        return [(dx, dy) for dx, dy, _, _ in AROUND if (self.x + dx, self.y + dy) not in self._entity_positions]
 
     @property
     def is_boundary(self):
         return bool(self.boundary_directions)
 
     def empty_neighbors(self):
-        result = []
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if dx == dy == 0:
-                    continue
-                x, y = self.x + dx, self.y + dy
-                if not (0 <= x < self.constraints['world_w'] and 0 <= y < self.constraints['world_h']):
-                    continue
-                if self._percept_rows is not None:
-                    perceived = self.sense(dx, dy)
-                    if perceived is None or not perceived.is_empty:
-                        continue
-                if self.neighbors[((dy + 1) * 3 + dx + 1) * 5 + 1] == 0:
-                    result.append((dx, dy))
-        return result
+        """Offsets of the tiles known to hold no cell."""
+        if self._sight is None:
+            return [(n.dx, n.dy) for n in self.surrounding() if n.is_empty]
+        return list(self._sight.around(self._index, "vacant"))
+
+    def _birth_spaces(self):
+        """Offsets where, as far as this cell knows, neither a cell nor a block is in the way."""
+        return self.empty_neighbors() if self._sight is None else list(self._sight.around(self._index, "clear"))
+
+    def _strangers(self):
+        """The Neighbors that hold another player's cell."""
+        if self._sight is not None and not self._sight.around(self._index, "strangers"):
+            return []   # by far the most common answer, and it needs no Neighbor objects
+        return [n for n in self.surrounding() if n.species and not n.is_mine]
+
+    def _food_around(self):
+        """Food on the 3x3 tiles in row-major order; empty when the world does not say."""
+        return np.asarray(self.env).tolist()[2:11] if len(self.env) >= 11 else []
 
     def eat(self):
         return [self.x, self.y, self.x, self.y, Action.EAT, 0, 0]

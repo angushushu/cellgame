@@ -23,14 +23,25 @@ class WorldView:
         self._a = arrays.copy()
         self.width, self.height = arrays.w, arrays.h
 
-    def get_region(self, x, y, w, h):
+    def get_region(self, x, y, w, h, fields=None):
+        """Copies of the map layers inside a rectangle; ``fields`` names the ones wanted (default: all)."""
         from cellgame.shared.models import WORLD_FIELDS, INTERNAL_FIELDS
         if any(type(n) is not int for n in (x, y, w, h)) or w < 0 or h < 0:
             raise ValueError("区域坐标须为整数，宽高不可为负")
         x0, y0 = max(0, min(self.width, x)), max(0, min(self.height, y))
         x1 = max(x0, min(self.width, x + w))
         y1 = max(y0, min(self.height, y + h))
-        return {field: getattr(self._a, field)[y0:y1, x0:x1].copy() for field in WORLD_FIELDS + INTERNAL_FIELDS}
+        known = WORLD_FIELDS + INTERNAL_FIELDS
+        if fields is not None and not set(fields) <= set(known):
+            raise ValueError("未知的世界图层：" + "、".join(sorted(set(fields) - set(known))))
+        return {field: getattr(self._a, field)[y0:y1, x0:x1].copy() for field in (known if fields is None else fields)}
+
+
+def view_for(rules, hook, arrays):
+    """The snapshot for one hook. A rule file without that hook needs no copy of the
+    world; other rule objects, such as a host's own, always get one."""
+    defined = getattr(rules, "ns", None)
+    return WorldView(arrays) if defined is None or callable(defined.get(hook)) else None
 
 
 class WorldRuleEngine:
@@ -46,6 +57,14 @@ class WorldRuleEngine:
             raise ValueError("不支持的 WORLD_API_VERSION；当前为 1")
         if not callable(self.ns.get("on_epoch")):
             raise ValueError(f"{source_path} must define on_epoch(summary, tick)")
+
+    @property
+    def parameters(self) -> dict[str, int]:
+        """The economy this world starts with: WORLD_PARAMETERS over the engine's defaults."""
+        try:
+            return validate_parameters(self.ns.get("WORLD_PARAMETERS", {}))
+        except ValueError as exc:
+            raise ValueError(f"WORLD_PARAMETERS 无效：{exc}") from exc
 
     def _run_with_timeout(self, fn, *args):
         box = {}
@@ -241,7 +260,7 @@ def run_tick_event(world, rules, counts):
     """Emit one post-ecology event before applying epoch rules."""
     event = {"type": "tick", "tick": world.tick,
              "counts": dict(counts), "summary": world.summary()}
-    commands, error = rules.on_event(event, WorldView(world.arrays))
+    commands, error = rules.on_event(event, view_for(rules, "on_event", world.arrays))
     if not error:
         apply_world_events(world, commands)
     return error

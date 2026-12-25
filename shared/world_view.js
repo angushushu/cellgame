@@ -49,17 +49,13 @@
   const DIRS = [[-1,-1],[0,-1],[1,-1],[-1,0],[1,0],[-1,1],[0,1],[1,1]];
   const FORWARD = [2, 4, 6, 7];  // bond bits drawn once per pair: (1,-1) (1,0) (0,1) (1,1)
   function defaultColor(id) { return PALETTE[((id - 1) % PALETTE.length + PALETTE.length) % PALETTE.length]; }
-  function bytesFromBase64(value) {
-    const bytes = Uint8Array.from(atob(value), c => c.charCodeAt(0));
-    return bytes;
-  }
-  function intArrayFromBase64(value, byteWidth) {
-    const bytes = bytesFromBase64(value), data = new DataView(bytes.buffer);
-    const count = bytes.length / byteWidth;
-    if (!Number.isInteger(count)) throw new Error('地图数据长度不正确');
-    const out = byteWidth === 4 ? new Int32Array(count) : new Int16Array(count);
-    for (let i = 0; i < count; i++) out[i] = byteWidth === 4 ? data.getInt32(i * 4, true) : data.getInt16(i * 2, true);
-    return out;
+  /* The answer of /api/state?format=binary (client/state_frame.py): the state,
+     its map layers as typed arrays on the received memory. */
+  function readFrame(buffer) {
+    const types = {uint8: Uint8Array, int16: Int16Array, int32: Int32Array}, start = 4 + new DataView(buffer).getUint32(0, true);
+    const state = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, start - 4))), area = state.world_w * state.world_h, layers = {};
+    for (const [name, [offset, type]] of Object.entries(state.layers)) layers[name] = new types[type](buffer, start + offset, area);
+    return {...state, layers};
   }
   function fromHex(hex) {
     if (!/^#[0-9a-fA-F]{6}$/.test(hex || '')) return [244, 182, 106];
@@ -126,17 +122,29 @@
       }
       canvas.addEventListener('wheel', event => {
         event.preventDefault();
-        this.setZoom(this.zoom * (event.deltaY < 0 ? 2 : 0.5));
+        this.wheel(event);
       }, {passive: false});
+      this.listenFingers(canvas);
       canvas.addEventListener('pointerdown', event => {
-        if (event.button !== 0) return;   // the right button belongs to the lab's lasso
+        const turning = this.canTurn() && (event.button === 1 || (event.button === 0 && event.shiftKey));
+        if (event.button !== 0 && !turning) return;   // the right button belongs to the lab's lasso
         if (this.hoverHandler) this.hoverHandler(null);
+        if (turning) {
+          this.turning = {x: event.clientX, y: event.clientY};
+          canvas.setPointerCapture(event.pointerId); event.preventDefault();
+          return;
+        }
         this.drag = {x: event.clientX, y: event.clientY, cx: this.centerX, cy: this.centerY};
         canvas.setPointerCapture(event.pointerId);
       });
       canvas.addEventListener('pointermove', event => {
         if (!this.data) return;
         const rect = canvas.getBoundingClientRect();
+        if (this.turning) {
+          this.turnBy((event.clientX - this.turning.x) / 200, (event.clientY - this.turning.y) / 300);
+          this.turning = {x: event.clientX, y: event.clientY};
+          return;
+        }
         if (!this.drag) {
           if (this.hoverHandler && event.buttons) { this.hoverHandler(null); return; }   // e.g. a right-button lasso
           if (this.hoverHandler) {
@@ -147,29 +155,68 @@
           }
           return;
         }
-        this.centerX = this.drag.cx; this.centerY = this.drag.cy;
-        const delta = this.screenDeltaToWorld((event.clientX - this.drag.x) / rect.width, (event.clientY - this.drag.y) / rect.height);
-        this.centerX = this.drag.cx - delta.x;
-        this.centerY = this.drag.cy - delta.y;
+        this.dragTo(event, rect);
         this.render();
       });
       canvas.addEventListener('pointerleave', () => { if (this.hoverHandler) this.hoverHandler(null); });
-      canvas.addEventListener('pointerup', () => { this.drag = null; });
-      canvas.addEventListener('pointercancel', () => { this.drag = null; });
+      canvas.addEventListener('pointerup', () => { this.drag = null; this.turning = null; });
+      canvas.addEventListener('pointercancel', () => { this.drag = null; this.turning = null; });
       canvas.addEventListener('keydown', event => {
         if (event.key === '+' || event.key === '=') this.setZoom(this.zoom * 2);
         else if (event.key === '-') this.setZoom(this.zoom / 2);
         else {
-          const stepX = this.width / this.zoom / 8, stepY = this.height / this.zoom / 8;
-          if (event.key === 'ArrowLeft') this.centerX -= stepX;
-          else if (event.key === 'ArrowRight') this.centerX += stepX;
-          else if (event.key === 'ArrowUp') this.centerY -= stepY;
-          else if (event.key === 'ArrowDown') this.centerY += stepY;
-          else return;
-          this.render();
+          const way = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[event.key];
+          if (!way) return;
+          if (event.shiftKey && this.canTurn()) this.turnBy(way[0] * .26, way[1] * .1);
+          else {
+            const [x, y] = this.isIso() ? this.alongScreen(way) : way;
+            this.centerX += x * this.width / this.zoom / 8; this.centerY += y * this.height / this.zoom / 8;
+            this.render();
+          }
         }
         event.preventDefault();
       });
+    }
+    /* Two fingers zoom the map and, where it can turn, turn it. */
+    listenFingers(canvas) {
+      const down = new Map(), spread = () => {
+        const [a, b] = down.values();
+        return {x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, wide: Math.max(20, Math.hypot(b.x - a.x, b.y - a.y)), angle: Math.atan2(b.y - a.y, b.x - a.x)};
+      };
+      let last = null, twist = 0;
+      canvas.addEventListener('pointerdown', event => {
+        if (event.pointerType !== 'touch') return;
+        down.set(event.pointerId, {x: event.clientX, y: event.clientY});
+        if (down.size < 2) return;
+        event.stopImmediatePropagation(); canvas.setPointerCapture(event.pointerId);
+        this.drag = this.turning = null; twist = 0; last = down.size === 2 ? spread() : null;
+      });
+      canvas.addEventListener('pointermove', event => {
+        const finger = down.get(event.pointerId);
+        if (!finger) return;
+        finger.x = event.clientX; finger.y = event.clientY;
+        if (!last) return;
+        event.stopImmediatePropagation();
+        if (!this.data) return;
+        const now = spread(), turn = Math.atan2(Math.sin(now.angle - last.angle), Math.cos(now.angle - last.angle)), loose = Math.abs(twist) > .12;
+        twist += turn;      // a small twist is only an unsteady hand
+        this.pinch(last, now, this.canTurn() && loose ? turn : 0, canvas.getBoundingClientRect()); last = now;
+      });
+      const lift = event => {
+        if (!down.delete(event.pointerId)) return;
+        last = down.size === 2 ? spread() : null;
+        if (down.size !== 1) return;
+        const [rest] = down.values();      // the finger that stays goes on dragging
+        this.drag = {x: rest.x, y: rest.y, cx: this.centerX, cy: this.centerY}; event.stopImmediatePropagation();
+      };
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, lift);
+    }
+    /* Zoom and turn so that the land between the fingers stays between them. */
+    pinch(from, to, turn, rect) {
+      const land = p => this.screenToWorld((p.x - rect.left) / rect.width, (p.y - rect.top) / rect.height), before = land(from);
+      this.zoom = Math.max(1, Math.min(16, this.zoom * to.wide / from.wide));
+      const after = land(to);
+      this.centerX += before.x - after.x; this.centerY += before.y - after.y; this.setZoom(this.zoom);
     }
     setHoverHandler(handler) { this.hoverHandler = handler; }
     /* fn(ctx, toCanvas, tile) runs after every frame; toCanvas(x, y) gives the
@@ -189,14 +236,29 @@
       const {w,h,x0,y0} = this.viewport();
       return {x: x0 + fx * w, y: y0 + fy * h};
     }
-    screenDeltaToWorld(fx, fy) {
+    /* The same for a movement that starts at (fromX, fromY). */
+    /* Move the view so that the land under the finger stays there. */
+    dragTo(event, rect) {
+      this.centerX = this.drag.cx; this.centerY = this.drag.cy;
+      const delta = this.screenDeltaToWorld((event.clientX - this.drag.x) / rect.width, (event.clientY - this.drag.y) / rect.height,
+                                            (this.drag.x - rect.left) / rect.width, (this.drag.y - rect.top) / rect.height);
+      this.centerX = this.drag.cx - delta.x;
+      this.centerY = this.drag.cy - delta.y;
+    }
+    screenDeltaToWorld(fx, fy, fromX = 0, fromY = 0) {
       if (this.isIso()) {
-        const a = this.isoScreenToWorld(0, 0), b = this.isoScreenToWorld(fx * this.canvas.width, fy * this.canvas.height);
+        const w = this.canvas.width, h = this.canvas.height;
+        const a = this.isoScreenToWorld(fromX * w, fromY * h, true), b = this.isoScreenToWorld((fromX + fx) * w, (fromY + fy) * h, true);
         return {x: b.x - a.x, y: b.y - a.y};
       }
       const {w,h} = this.viewport();
       return {x: fx * w, y: fy * h};
     }
+    /* World direction of a direction on the screen (right, down) seen from the corner. */
+    alongScreen([right, down], yaw = Math.PI / 4) {
+      return [right * Math.sin(yaw) + down * Math.cos(yaw), down * Math.sin(yaw) - right * Math.cos(yaw)];
+    }
+    canTurn() { return false; }   // the 3D view can (world_view_3d.js)
     isIso() { return this.mode === '2.5d' && typeof this.renderIso === 'function'; }
     setMode(mode) {
       if (!MODES.includes(mode)) throw new Error('unknown view mode');
@@ -250,15 +312,34 @@
       }
       ctx.stroke();
     }
+    wheel(event) { this.setZoom(this.zoom * (event.deltaY < 0 ? 2 : 0.5)); }
     setZoom(value) {
       this.zoom = Math.max(1, Math.min(16, value));
-      if (this.label) this.label.textContent = this.zoom + '×';
+      if (this.label) this.label.textContent = Math.round(this.zoom * 10) / 10 + '×';
       this.render();
     }
     reset() {
       this.centerX = this.width / 2;
       this.centerY = this.height / 2;
       this.setZoom(1);
+    }
+    /* Look at your own cells: the one nearest to what is on screen, or with
+       fromMiddle the middle of all of them. False when none is in sight. */
+    focusOwn(fromMiddle = false) {
+      const d = this.data;
+      if (!d || !d.myPlayer) return false;
+      const own = [];
+      for (let i = 0; i < d.owners.length; i++) {
+        if (d.owners[i] === d.myPlayer && (!d.seen || d.seen[i] === 1)) own.push([i % this.width, Math.floor(i / this.width)]);
+      }
+      if (!own.length) return false;
+      const mean = k => own.reduce((sum, cell) => sum + cell[k], 0) / own.length;
+      const [fx, fy] = fromMiddle ? [mean(0), mean(1)] : [this.centerX, this.centerY];
+      const away = ([x, y]) => (x - fx) ** 2 + (y - fy) ** 2;
+      const [x, y] = own.reduce((best, cell) => (away(cell) < away(best) ? cell : best));
+      this.centerX = x + .5; this.centerY = y + .5;
+      this.setZoom(Math.max(4, this.zoom));
+      return true;
     }
     setEffectsEnabled(enabled) {
       this.effectsEnabled = !!enabled;
@@ -283,20 +364,26 @@
     now() { return root.performance && root.performance.now ? root.performance.now() : Date.now(); }
     scheduleFrame() {
       if (!this.effectsEnabled || !this.active || this.frame !== null || !root.requestAnimationFrame ||
-          (root.document && root.document.hidden) || (!this.hasLiving && !this.effects.length)) return;
+          (root.document && root.document.hidden) || (!this.hasLiving && !this.effects.length && !this.alwaysMoving())) return;
       this.frame = root.requestAnimationFrame(() => {
         this.frame = null;
         if (!this.active || !this.effectsEnabled || (root.document && root.document.hidden)) return;
         const time = this.now();
         this.effects = this.effects.filter(effect => time - effect.started < EFFECT_MS);
         // Slow breathing does not need a full display-refresh redraw.
-        if (this.effects.length || time - this.lastAmbientDraw >= 100) {
+        if (this.effects.length || time - this.lastAmbientDraw >= this.ambientPause(time)) {
           this.lastAmbientDraw = time;
           this.render();
         }
         this.scheduleFrame();
       });
     }
+    /* What the 3D view (world_view_3d.js) answers differently: whether the picture
+       moves without any cells, and how long it may stand still, in ms. */
+    alwaysMoving() { return false; }
+    ambientPause() { return 100; }
+    /* True when the view needs none of the 2D images below. */
+    paintsItself() { return false; }
     addEffects(events) {
       if (!this.effectsEnabled || !Array.isArray(events) || !root.requestAnimationFrame) return;
       const started = this.now(), kinds = new Set(['move', 'birth', 'death', 'eat', 'attack', 'share']);
@@ -323,8 +410,8 @@
       this.active = true;
       this.hasLiving = data.owners.some((owner, i) => owner > 0 && (!data.seen || data.seen[i] === 1));
       if (events && events.length) this.addEffects(events);
-      this.paintBuffer();
-      if (this.isIso()) this.updateIsoGround();
+      if (this.isIso()) this.updateIsoGround(events);
+      if (!this.paintsItself()) this.paintBuffer();
       this.render();
       this.scheduleFrame();
     }
@@ -580,7 +667,7 @@
     root.setInterval(() => { if (current) load(); }, 1200);
   }
   /* A button that flips the view between 2D and 2.5D and remembers the choice. */
-  function attachViewModeButton(view, button) {
+  function attachViewModeButton(view, button, initial = '2d') {
     const key = 'cellgame.viewMode';
     let stored = null;
     try { stored = root.localStorage && root.localStorage.getItem(key); } catch (_) { stored = null; }
@@ -588,7 +675,7 @@
       button.textContent = '视角：' + (view.mode === '2.5d' ? '2.5D' : '2D');
       button.setAttribute('aria-pressed', String(view.mode === '2.5d'));
     };
-    if (MODES.includes(stored)) view.setMode(stored);
+    view.setMode(MODES.includes(stored) ? stored : initial);
     sync();
     button.addEventListener('click', () => {
       view.setMode(view.mode === '2.5d' ? '2d' : '2.5d');
@@ -596,6 +683,6 @@
       sync();
     });
   }
-  root.CellWorldView = {WorldView, attachViewModeButton, defaultColor, bytesFromBase64, intArrayFromBase64, attachOrganismTooltip,
+  root.CellWorldView = {WorldView, attachViewModeButton, defaultColor, readFrame, attachOrganismTooltip,
     drawAnimal, shade, fromHex, rgb, themeName, THEMES, FOOD_COLORS, MATERIAL_COLORS, BLOCK_COLORS, FAUNA_COLORS};
 })(typeof window === 'undefined' ? globalThis : window);

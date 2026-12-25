@@ -28,12 +28,12 @@
 
 ## 下载与开始
 
-CellGame 是免费的开源游戏。从[最新版本](https://github.com/angushushu/cellgame/releases/latest)下载 `CellGame-<版本>.zip`（或者直接克隆本仓库）并解压。需要 **Python 3.10 或更高版本**，其余依赖第一次启动时自动安装。
+CellGame 是免费的开源游戏。下载[游戏压缩包](https://github.com/angushushu/cellgame/archive/refs/heads/main.zip)并解压（也可以克隆本仓库；正式版本会放在[发布页](https://github.com/angushushu/cellgame/releases)）。需要 **Python 3.10 或更高版本**，其余依赖第一次启动时自动安装。
 
 - **Windows：**双击 `Start-Game.bat`。
 - **macOS / Linux：**在终端运行 `./start-game.sh`。
 
-想一个人先玩，Windows 双击 `Start-Game.bat`，macOS / Linux 运行 `./start-game.sh`：它会启动服务端和客户端，并在浏览器里打开[物种实验室](http://localhost:8081/)。多人游戏时，服主运行 `Start-Server.bat` 或 `./start-game.sh server`（[世界观察台](http://localhost:8080/)），每位玩家运行 `Start-Client.bat` 或 `./start-game.sh client`。加入其他服务器时，在物种实验室右上角的“连接与资料”里输入其 WebSocket 地址。
+想一个人先玩，Windows 双击 `Start-Game.bat`，macOS / Linux 运行 `./start-game.sh`：它会启动服务端和客户端，并在浏览器里打开[物种实验室](http://localhost:8081/)。镜头会对准你的细胞，地图上的卡片带你走完第一局；开局不久会来一群“原住民”作对手。多人游戏时，服主运行 `Start-Server.bat` 或 `./start-game.sh server`（[世界观察台](http://localhost:8080/)），每位玩家运行 `Start-Client.bat` 或 `./start-game.sh client`。加入其他服务器时，在物种实验室右上角的“连接与资料”里输入其 WebSocket 地址。
 
 <details>
 <summary>手动启动</summary>
