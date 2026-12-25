@@ -9,7 +9,10 @@ sys.path.insert(0,str(ROOT))
 from cellgame.client.net import ClientState, GameClient
 from cellgame.server.net import GameServer
 from cellgame.server.world import WorldState
+from cellgame.shared.output import print_any_text
 from cellgame.shared.protocol import encode_msg, decode_msg
+
+print_any_text()      # the server logs a Chinese name
 
 class Socket:
     def __init__(self, messages=()): self.messages=iter(messages); self.sent=[]

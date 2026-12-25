@@ -74,6 +74,19 @@ def prepare():
     GameServer.handle_spectator = handle_spectator
 """
 
+# The signal arrives while the native species, a client in the server itself, plays.
+WITH_NATIVE = """
+def prepare():
+    from cellgame.server.natives import Natives, Visits
+    Visits.decide = lambda self, tick, others, here, cells: None if here else "come"
+    original = Natives.step
+    async def step(self):
+        await original(self)
+        if self.session is not None and self.server.cells_of(self.state.player_id):
+            stop()
+    Natives.step = step
+"""
+
 
 def start(prepare, *flags):
     # -c code is not re-imported by the spawned sim process on Windows.
@@ -162,11 +175,30 @@ def test_unresponsive_client_and_slow_ticks():
     run_case(WITH_CLIENT, "--tick-ms", "60000", path="/spectate")
 
 
+def test_signal_while_a_native_plays():
+    run_case(WITH_NATIVE, "--tick-ms", "300")
+
+
+def test_failure_is_still_reported():
+    """A server that cannot start says so instead of ending as if it had been asked to."""
+    with socket.create_server(("127.0.0.1", WS_PORT)):
+        process = start("def prepare(): pass", "--tick-ms", "300")
+        try:
+            output, _ = process.communicate(timeout=30)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=10)
+    assert process.returncode != 0 and "OSError" in output, output
+
+
 def main():
     test_signal_while_closing_a_connection()
     test_signal_after_the_sim_died()
     test_signal_before_the_loop_starts()
     test_unresponsive_client_and_slow_ticks()
+    test_signal_while_a_native_plays()
+    test_failure_is_still_reported()
     print("SHUTDOWN TEST PASSED")
 
 

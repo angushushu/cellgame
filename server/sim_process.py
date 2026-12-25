@@ -32,6 +32,7 @@ from cellgame.shared.manifest import build_manifest, is_legacy
 from cellgame.shared.contract import MAX_SILENT_TICKS
 from cellgame.shared.models import INTENTION_DTYPE
 from cellgame.shared.protocol import encode_msg
+from cellgame.shared.world_parameters import validate_parameters
 from .perception import gather_observation
 from .spawning import SpawnRules
 from .world import WorldState
@@ -50,26 +51,34 @@ def _decode_intentions(world, pid, data, legacy):
     return world.intentions_from_v2(pid, data)
 
 
-def sim_loop(cmd_queue, event_queue, config):
+def create_world(config):
+    """The world a server starts with, and its rule engine: (world, rules).
+
+    Offline measurements (tests/balance_benchmark.py) use this too, so they
+    measure the world people actually play.
+    """
     manifest = config.get("manifest")
     if manifest is None:
         manifest = build_manifest({"world": {"width": config.get("world_w", 256),
                                              "height": config.get("world_h", 256)}})
-    legacy = is_legacy(manifest)
-    world_run = secrets.token_hex(8)  # cell IDs are unique only within one run
-    world = WorldState(
-        manifest["world"]["width"], manifest["world"]["height"],
-        seed=config.get("seed", 0),
-    )
+    seed = config.get("seed", 0)
+    world = WorldState(manifest["world"]["width"], manifest["world"]["height"], seed=seed)
     world.configure(manifest)
     world.spawn_rules = SpawnRules.from_config(config.get("spawn"))
-    from cellgame.shared.world_parameters import validate_parameters
-    world.constraints.update(validate_parameters(config.get("world_parameters", {})))
     rules = WorldRuleEngine(config["world_rules_path"])
+    world.constraints.update(validate_parameters({**rules.parameters, **config.get("world_parameters", {})}))
     if rules.ns.get("GENERATE_BLOCKS", True):
-        world.seed_blocks(config.get("seed", 0))
+        world.seed_blocks(seed)
     if rules.ns.get("GENERATE_WILDLIFE", True):
-        world.seed_wildlife(config.get("seed", 0))
+        world.seed_wildlife(seed)
+    return world, rules
+
+
+def sim_loop(cmd_queue, event_queue, config):
+    world, rules = create_world(config)
+    manifest = world.manifest
+    legacy = is_legacy(manifest)
+    world_run = secrets.token_hex(8)  # cell IDs are unique only within one run
     tick_period = config.get("tick_ms", 3000) / 1000.0
     deadline_ratio = config.get("deadline_ms", 2500) / config.get("tick_ms", 3000)
     epoch_interval = config.get("epoch_interval", 10)

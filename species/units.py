@@ -6,6 +6,7 @@ A Unity here contains all of the current player's observed bonded components.
 import numpy as np
 from cellgame.shared.observation import EVENT_RESULT
 from cellgame.shared.protocol import integer_rows
+from cellgame.species.sight import AROUND, Sight
 from cellgame.species.simple import RESULT_NAMES, ROLE_NAMES, Cell, prune_memory, use_world_run
 
 
@@ -54,8 +55,7 @@ class Unity(Unit):
         positions = self._positions
         if (cell.x, cell.y) not in positions:
             raise ValueError("cell is not a Unity member")
-        return [(n.dx, n.dy) for n in cell.surrounding()
-                if (cell.x + n.dx, cell.y + n.dy) not in positions]
+        return [(dx, dy) for dx, dy, _, _ in AROUND if (cell.x + dx, cell.y + dy) not in positions]
 
     @property
     def boundary(self):
@@ -63,59 +63,51 @@ class Unity(Unit):
 
 
 def _last_results(observation):
-    results = {}
-    for event in observation.get("events", ()):
-        if int(event["kind"]) == EVENT_RESULT and 0 <= int(event["code"]) < len(RESULT_NAMES):
-            results[int(event["cell_id"])] = RESULT_NAMES[int(event["code"])]
-    return results
+    """cell_id -> the outcome of that cell's previous action."""
+    events = np.asarray(observation.get("events", ()))
+    if not len(events):
+        return {}
+    known = events[(events["kind"] == EVENT_RESULT) & (events["code"] >= 0) & (events["code"] < len(RESULT_NAMES))]
+    return {cid: RESULT_NAMES[code] for cid, code in zip(known["cell_id"].tolist(), known["code"].tolist())}
 
 
 def _per_cell_views(observation, n):
     """Keyword arguments for each observed Cell (empty in legacy worlds)."""
     if observation is None:
         return [{}] * n
-    use_world_run(observation.get("world_run", ""))
+    run = observation.get("world_run", "")
+    use_world_run(run)
     cells = observation["cells"]
-    ids = [int(cid) for cid in cells["cell_id"]]
+    ids, entities = cells["cell_id"].tolist(), cells["entity"].tolist()
     roles = cells["role"].tolist() if "role" in cells.dtype.names else [0] * n
-    percepts = observation["percepts"]
-    bounds = np.searchsorted(percepts["observer"], np.arange(n + 1))
-    results = _last_results(observation)
-    tiles, layers = observation["tiles"], {}
-    for i, tile in enumerate(tiles):
-        if not tile["env_visible"]:
-            continue
-        values = []
-        for key in ("materials", "biomes", "blocks", "fauna"):
-            source = observation.get(key)
-            values.append(int(source[i]) if source is not None and len(source) == len(tiles) else None)
-        layers[(int(tile["x"]), int(tile["y"]))] = tuple(values)
+    results, sight = _last_results(observation), Sight(observation)
     prune_memory(ids)
-    return [{"cell_id": ids[i], "percepts": percepts[bounds[i]:bounds[i + 1]],
-             "entity_id": int(cells[i]["entity"]) or None,
-             "world_run": observation.get("world_run", ""), "layers": layers,
+    return [{"cell_id": ids[i], "sight": sight, "index": i, "entity_id": entities[i] or None, "world_run": run,
              "role": ROLE_NAMES.get(roles[i]), "last_result": results.get(ids[i])}
             for i in range(n)]
 
 
 def make_entities(cells, neighborhood, env, constraints, tick, observation=None):
+    """The player's cells grouped into bonded organisms, in row order of their first cell."""
     views = _per_cell_views(observation, len(cells))
     observed = [Cell(row, near, local, constraints, tick, **view)
-                for row, near, local, view in zip(cells, neighborhood, env, views)]
+                for row, near, local, view in zip(np.asarray(cells).tolist(), neighborhood, env, views)]
     by_pos = {(c.x, c.y): c for c in observed}
     unvisited = set(by_pos)
     entities = []
-    while unvisited:
-        start = min(unvisited)
+    for start in sorted(by_pos):
+        if start not in unvisited:
+            continue
         unvisited.remove(start)
         stack, component = [start], []
         while stack:
-            pos = stack.pop()
-            cell = by_pos[pos]
+            cell = by_pos[stack.pop()]
             component.append(cell)
-            for n in cell.surrounding():
-                other = (cell.x + n.dx, cell.y + n.dy)
-                if n.is_bonded and other in unvisited:
+            if not cell.bonds:
+                continue
+            for dx, dy, _, bit in AROUND:
+                other = (cell.x + dx, cell.y + dy)
+                if cell.bonds & bit and other in unvisited:
                     unvisited.remove(other)
                     stack.append(other)
         entities.append(Entity(component))

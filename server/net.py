@@ -30,6 +30,7 @@ from cellgame.shared.protocol import array_to_b64, decode_msg, encode_msg, integ
 from cellgame.shared.contract import PROTOCOL_VERSION, CONTRACT_VERSION, MAX_SILENT_TICKS, describe_contract, protocol_schema, negotiate_protocol
 from cellgame.shared.tick_utils import apply_delta
 from .leaderboard import OBJECTIVE_FIELDS, Leaderboard
+from .natives import Natives
 
 EVENT_POLL_SECONDS = 0.5     # longest the event reader blocks, so also its share of the exit time
 CLOSE_TIMEOUT_SECONDS = 2.0  # how long clients get to answer the closing handshake at exit
@@ -39,6 +40,7 @@ try:
     from websockets.asyncio.server import serve
 except ImportError:  # websockets < 13
     from websockets.server import serve
+from websockets.exceptions import ConnectionClosed
 
 
 
@@ -155,6 +157,8 @@ class GameServer:
                 await self.handle_spectator(ws)
             else:
                 await self.handle_game(ws)
+        except ConnectionClosed:
+            pass    # a closed browser or client window is a normal way to leave
         finally:
             self.connections.discard(ws)
 
@@ -398,6 +402,10 @@ class GameServer:
         self.chat_history.append(message)
         await self.broadcast(encode_msg("chat_message", **message))
 
+    def cells_of(self, pid):
+        """A player's cells at the last tick (0 for an unknown player)."""
+        return int(self.latest_summary.get("cells_per_player", {}).get(pid, 0))
+
     async def announce_extinctions(self):
         """Tell everyone when a species dies out; a hidden map keeps this secret."""
         cells = self.latest_summary.get("cells_per_player", {})
@@ -455,9 +463,11 @@ class GameServer:
             elif kind == "delta":
                 delta = event[1]
                 self.apply_delta_to_mirror(delta)
-                await self.broadcast(encode_msg("world_delta", **delta),
-                                     include_players=self.legacy,
-                                     include_spectators=self.map_public)
+                # Whole map layers: only worth writing out when somebody receives them.
+                if (self.legacy and self.players) or (self.map_public and self.spectators):
+                    await self.broadcast(encode_msg("world_delta", **delta),
+                                         include_players=self.legacy,
+                                         include_spectators=self.map_public)
             elif kind == "player_joined":
                 _, pid, name, *extra = event
                 info = self.players.get(pid)
@@ -629,6 +639,8 @@ class GameServer:
         asyncio.create_task(self.sim_event_pump())
         if self.sim_proc is not None:
             asyncio.create_task(self.watchdog())
+        if self.world_config.get("natives") == "solo":
+            self.natives = asyncio.create_task(Natives(self).run())   # kept: tasks are weakly referenced
         ws_server = await serve(self.handler, self.host, self.port,
                                 max_size=32 * 1024 * 1024)  # full snapshots are ~2MB
         try:
