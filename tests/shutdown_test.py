@@ -67,10 +67,10 @@ def prepare():
 WITH_CLIENT = """
 def prepare():
     original = GameServer.handle_spectator
-    async def handle_spectator(self, ws):
+    async def handle_spectator(self, ws, **options):
         for delay in (1, 1.2):
             threading.Timer(delay, stop).start()
-        await original(self, ws)
+        await original(self, ws, **options)
     GameServer.handle_spectator = handle_spectator
 """
 

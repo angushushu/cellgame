@@ -19,4 +19,6 @@ WEB_ASSETS["/flow-model.js"] = ("flow_model.js", "text/javascript; charset=utf-8
 WEB_ASSETS["/flow-editor.js"] = ("flow_editor.js", "text/javascript; charset=utf-8")
 WEB_ASSETS["/macro-editor.js"] = ("macro_editor.js", "text/javascript; charset=utf-8")
 WEB_ASSETS["/species-editor.js"] = ("species_editor.js", "text/javascript; charset=utf-8")
+WEB_ASSETS["/compact-entropy.js"] = ("compact_entropy.js", "text/javascript; charset=utf-8")
+WEB_ASSETS["/compact-map.js"] = ("compact_map.js", "text/javascript; charset=utf-8")
 WEB_ASSETS["/ui.css"] = ("ui.css", "text/css; charset=utf-8")

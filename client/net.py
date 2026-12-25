@@ -15,13 +15,15 @@ from urllib.parse import urlsplit
 import numpy as np
 
 from celltide.shared.chat import CHAT_HISTORY_LIMIT
+from celltide.shared.compact_map import FORMAT as COMPACT_FORMAT, MapReceiver
+from celltide.shared.compact_sense import OBSERVATION, SenseReceiver
 from celltide.shared.manifest import is_legacy
 from celltide.shared.models import INTENTION_DTYPE, WorldArrays
 from celltide.shared.observation import (
     expand_observation, intentions_to_v2, observation_to_world, remember, to_legacy_batch,
     visual_events,
 )
-from celltide.shared.protocol import decode_msg, encode_msg
+from celltide.shared.protocol import ProtocolError, decode_msg, encode_msg
 from celltide.shared.contract import PROTOCOL_VERSION, SUPPORTED_PROTOCOLS
 from celltide.shared.profiles import default_color
 from celltide.shared.tick_utils import apply_delta
@@ -43,6 +45,7 @@ def compression_for(url):
     return None if here else "deflate"
 
 
+RESYNC_SECONDS = 3.0      # between requests for a new start of the compact messages
 LEADERBOARD_ROWS = 50
 LEADERBOARD_NUMBERS = ("rank", "player_id", "cells", "peak", "kills", "alive_ticks")
 # Older servers send no objective: they rank by cells.
@@ -159,6 +162,9 @@ class GameClient:
     def __init__(self, state, executor):
         self.state = state
         self.executor = executor
+        self.map_receiver = MapReceiver()     # the compact messages of this connection
+        self.sense_receiver = None            # None until a server agrees to send them
+        self._resync_asked = 0.0
 
     async def connect_and_run(self, url, player_name):
         st = self.state
@@ -189,11 +195,17 @@ class GameClient:
                 st.connected = True
                 st.connecting = False
             st.add_log(f"已连接 {url}")
-            await ws.send(encode_msg("hello", player_name=player_name,
+            self.map_receiver, self.sense_receiver, self._resync_asked = MapReceiver(), None, 0.0
+            # Like compression, the compact form is for messages that travel: it costs more time.
+            compact = COMPACT_FORMAT if compression_for(url) else 0
+            await ws.send(encode_msg("hello", player_name=player_name, compact=compact,
                                      player_color=st.player_color,
                                      protocol_version=PROTOCOL_VERSION, protocol_versions=list(SUPPORTED_PROTOCOLS)))
             try:
                 async for raw in ws:
+                    if isinstance(raw, bytes) and self.sense_receiver is not None:
+                        await self.handle_compact(raw)
+                        continue
                     try:
                         mtype, payload = decode_msg(raw)
                     except Exception:
@@ -214,6 +226,50 @@ class GameClient:
                         st.profile_pending = None
                 st.add_log("与服务端断开（本局细胞已死亡）")
 
+    async def handle_compact(self, raw):
+        """A map or perception message in the forms of shared/compact_map.py and compact_sense.py."""
+        try:
+            if raw[:1] == bytes([OBSERVATION]):
+                observation = await asyncio.to_thread(self.sense_receiver.read, raw)
+                await self.on_compact_observation(observation)
+            else:
+                self.show_update(await asyncio.to_thread(self.map_receiver.read, raw))
+        except ProtocolError as exc:
+            await self.ask_resync(exc)
+
+    async def ask_resync(self, reason):
+        """The compact messages build on each other: after a gap, ask the server to start again."""
+        now, ws = time.monotonic(), self.state.ws
+        if ws is None or now - self._resync_asked < RESYNC_SECONDS:
+            return
+        self._resync_asked = now
+        self.state.add_log(f"地图数据不连续，正在重新同步（{reason}）")
+        await ws.send(encode_msg("resync"))
+
+    def show_update(self, update):
+        """Put the compact map's new state where the pages read it."""
+        st, world = self.state, self.map_receiver.world()
+        with st.lock:
+            st.world, st.tick = world, update.picture.tick
+            st.organism_stats = dict(update.picture.organisms)
+            self.add_visual_events(update.events)
+            st.next_map()
+
+    def add_visual_events(self, events):
+        """Queue animations for the page. Call with the lock held."""
+        st = self.state
+        if isinstance(events, list) and events:
+            st.visual_seq += 1
+            st.visual_events = [*st.visual_events, {"seq": st.visual_seq, "events": events[:256]}][-8:]
+
+    async def on_compact_observation(self, observation):
+        with self.state.lock:
+            manifest = self.state.manifest
+        if is_legacy(manifest):
+            await self.on_sense(to_legacy_batch(expand_observation(observation, manifest)), compact=True)
+        else:
+            await self.on_observation(observation, compact=True)
+
     async def handle(self, mtype, payload):
         st = self.state
         if mtype == "welcome":
@@ -230,6 +286,8 @@ class GameClient:
                 st.previous_cells = None
                 features = payload.get("features") if isinstance(payload.get("features"), dict) else {}
                 st.chat_available = features.get("chat") is True
+                if features.get("compact") == COMPACT_FORMAT and st.manifest is not None:
+                    self.sense_receiver = SenseReceiver(st.manifest)
                 st.leaderboard = None
                 st.chat_messages = []
                 st.chat_session += 1
@@ -278,11 +336,7 @@ class GameClient:
                     st.organism_stats.update(payload.get("organism_updates", {}))
                     for key in payload.get("organism_removed", []):
                         st.organism_stats.pop(key, None)
-                    events = payload.get("visual_events", [])
-                    if isinstance(events, list) and events:
-                        st.visual_seq += 1
-                        st.visual_events.append({"seq": st.visual_seq, "events": events[:256]})
-                        st.visual_events = st.visual_events[-8:]
+                    self.add_visual_events(payload.get("visual_events", []))
                     st.next_map()
         elif mtype == "leaderboard":
             board = read_leaderboard(payload)
@@ -372,7 +426,7 @@ class GameClient:
                     st.profile_error = "服务器未确认资料更新，请检查服务器版本或连接"
         asyncio.get_running_loop().call_later(5, expire)
 
-    async def on_observation(self, observation):
+    async def on_observation(self, observation, compact=False):
         """Observation v2: refresh the perceived map, run rules, answer in v2."""
         st = self.state
         with st.lock:
@@ -395,16 +449,22 @@ class GameClient:
             remember(st.known, st.seen, view, observation, pid)
             events = visual_events(st.previous_cells, observation, pid)
             st.previous_cells = observation["cells"]
-            if events:
-                st.visual_seq += 1
-                st.visual_events.append({"seq": st.visual_seq, "events": events[:256]})
-                st.visual_events = st.visual_events[-8:]
+            self.add_visual_events(events)
             st.world = view
             st.tick = observation["tick"]
             st.next_map()
-        await self.on_sense(to_legacy_batch(expanded), expanded)
+        await self.on_sense(to_legacy_batch(expanded), expanded, compact)
 
-    async def on_sense(self, batch, observation=None):
+    def answer(self, tick, intentions, observation, compact):
+        """The message with a tick's intentions, in the form its observation came in."""
+        message = self.sense_receiver.answer(intentions) if compact else None
+        if message is not None:
+            return message
+        if observation is None:
+            return encode_msg("intentions", tick=tick, data=intentions)
+        return encode_msg("intentions", tick=tick, format=2, data=intentions_to_v2(intentions, observation))
+
+    async def on_sense(self, batch, observation=None, compact=False):
         st = self.state
         n = len(batch["cells"])
         with st.lock:
@@ -425,11 +485,7 @@ class GameClient:
         with st.lock:
             st.last_exec_ms = self.executor.last_duration_ms
             st.last_exec_error = self.executor.last_error
-        if observation is None:
-            message = encode_msg("intentions", tick=batch["tick"], data=intentions)
-        else:
-            message = encode_msg("intentions", tick=batch["tick"], format=2,
-                                 data=intentions_to_v2(intentions, observation))
+        message = self.answer(batch["tick"], intentions, observation, compact)
         if st.ws is not None:
             try:
                 await st.ws.send(message)
