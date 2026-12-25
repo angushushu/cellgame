@@ -1,11 +1,11 @@
 """Run either the game server or player client."""
 import sys
 from . import __version__
-from .shared.console import use_utf8_output
+from .shared.output import print_any_text
 
 
 def main():
-    use_utf8_output()
+    print_any_text()
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
         print("CellGame: python -m cellgame {server,client,contract} [options]\n"
               "  server   Start a world and its web dashboard\n"

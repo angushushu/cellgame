@@ -6,6 +6,7 @@ control those phases explicitly (see CORE_STANDARD_zh.md).
 import numpy as np
 from cellgame.shared.arbiter import arbitrate
 from cellgame.shared.observation import R_CONTESTED, R_INTERRUPTED, R_BLOCKED
+from .world_rules import apply_ecology_commands, view_for
 
 EMPTY_COUNTS = {"move": 0, "attack": 0, "reproduce": 0, "eat": 0, "change": 0, "state": 0, "die": 0}
 
@@ -26,8 +27,8 @@ def resolve_tick(world, pending, world_rules=None):
         cell_ids = np.where(own, A.cell_id[sy, sx], 0)
         keep = np.ones(len(intents), dtype=bool)
         if world_rules is not None:
-            from .world_rules import WorldView
-            keep, error = world_rules.filter_actions(intents, pids, WorldView(world.arrays), world.tick)
+            view = view_for(world_rules, "filter_actions", world.arrays)
+            keep, error = world_rules.filter_actions(intents, pids, view, world.tick)
             if error:
                 raise RuntimeError("世界行动规则失败，模拟已停止：" + error)
         report = {}
@@ -42,13 +43,12 @@ def resolve_tick(world, pending, world_rules=None):
         reasons[keep] = report["reasons"]
         world.record_results(pids, cell_ids, intents["action"], reasons)
     if world_rules is not None:
-        from .world_rules import WorldView, apply_ecology_commands
         events = world.last_rule_events if pending else []
-        commands, error = world_rules.after_actions(events, WorldView(world.arrays), world.tick)
+        commands, error = world_rules.after_actions(events, view_for(world_rules, "after_actions", world.arrays), world.tick)
         if error:
             raise RuntimeError("世界行动后规则失败，模拟已停止：" + error)
         apply_ecology_commands(world, commands)
-        commands, error = world_rules.before_ecology(WorldView(world.arrays), world.tick)
+        commands, error = world_rules.before_ecology(view_for(world_rules, "before_ecology", world.arrays), world.tick)
         if error:
             raise RuntimeError("世界生态规则失败，模拟已停止：" + error)
         apply_ecology_commands(world, commands)

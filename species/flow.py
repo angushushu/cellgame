@@ -18,12 +18,14 @@ species behaves the same. The server still judges every action.
 """
 from __future__ import annotations
 
+from functools import cached_property
 from typing import Any, Callable
 
 import numpy as np
 
 from cellgame.shared.models import Action
 from cellgame.species.composer import formation_birth, formation_bud
+from cellgame.species.sight import AROUND
 from cellgame.species.units import make_entities
 
 SETTINGS_DEFAULT = {"formation": "free", "formation_shape": [], "budding": True,
@@ -32,21 +34,30 @@ ARMOR = 1
 
 
 class _Facts:
-    """What one cell sees this tick, computed once."""
+    """What one cell sees this tick; each part is worked out when a block asks for it."""
 
     def __init__(self, cell: Any) -> None:
-        self.neighbors = cell.surrounding()
-        self.empties = cell.empty_neighbors()
-        self.birth_spaces = [(n.dx, n.dy) for n in self.neighbors if n.is_empty and n.block in (None, 0)]
-        self.enemies = []
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if not (dx or dy):
-                    continue
-                i = ((dy + 1) * 3 + dx + 1) * 5
-                own, species, cell_type, _, energy = map(int, cell.neighbors[i:i + 5])
-                if species and not own:
-                    self.enemies.append((dx, dy, energy, cell_type))
+        self.cell = cell
+
+    @cached_property
+    def neighbors(self) -> list:
+        return self.cell.surrounding()
+
+    @cached_property
+    def empties(self) -> list:
+        return self.cell.empty_neighbors()
+
+    @cached_property
+    def birth_spaces(self) -> list:
+        return self.cell._birth_spaces()
+
+    @cached_property
+    def food(self) -> list:
+        return self.cell._food_around()
+
+    @cached_property
+    def enemies(self) -> list:
+        return [(n.dx, n.dy, n.energy, n.cell_type) for n in self.cell._strangers()]
 
 
 class Blocks:
@@ -66,8 +77,8 @@ class Blocks:
 
     def _food_cue(self) -> tuple | None:
         """A simple shared cue: every member sees the direction of the strongest local food signal."""
-        seen = [(n.food, n.dx, n.dy) for entity in self.entities for cell in entity.cells
-                for n in cell.surrounding() if n.in_bounds and n.food > 0]
+        seen = [(food[slot], dx, dy) for entity in self.entities for cell in entity.cells
+                if any(food := cell._food_around()) for dx, dy, slot, _ in AROUND if food[slot] > 0]
         if not seen:
             return None
         _, dx, dy = max(seen)
@@ -103,6 +114,8 @@ class Blocks:
         return [e for e in self.facts(cell).enemies if cell.energy > e[2] + (bonus if e[3] == ARMOR else 0)]
 
     def _hungry_partners(self, cell: Any, below: int | None) -> list:
+        if not cell.bonds:
+            return []
         return [n for n in self.facts(cell).neighbors if n.is_bonded and n.is_mine
                 and (below is None or n.energy < below)
                 and cell.energy > max(below or 0, n.energy + 1)]
@@ -112,7 +125,8 @@ class Blocks:
         return cell.food_here > 0
 
     def food_near(self, cell: Any) -> bool:
-        return any(n.in_bounds and n.food > 0 for n in self.facts(cell).neighbors)
+        food = self.facts(cell).food
+        return any(food[slot] > 0 for _, _, slot, _ in AROUND) if food else False
 
     def energy_below(self, cell: Any, value: int) -> bool:
         return cell.energy < value
@@ -180,10 +194,12 @@ class Blocks:
         move = cell.move_group if cell.bonds else cell.move
         if self.cue in empties:
             return move(self.cue)
-        if towards_food and len(cell.env) >= 11:
-            best = max(empties, key=lambda p: cell.env[2 + (p[1] + 1) * 3 + p[0] + 1])
-            if cell.env[2 + (best[1] + 1) * 3 + best[0] + 1] > 0:
-                return move(best)
+        if towards_food:
+            food = self.facts(cell).food
+            if any(food):
+                best = max(empties, key=lambda p: food[(p[1] + 1) * 3 + p[0] + 1])
+                if food[(best[1] + 1) * 3 + best[0] + 1] > 0:
+                    return move(best)
         return move(empties[(self.tick * 3 + cell.x * 5 + cell.y * 11) % len(empties)])
 
     def move_to_food(self, cell: Any, value: int) -> list | None:
@@ -205,7 +221,7 @@ class Blocks:
         return cell.bond((loose.dx, loose.dy)) if loose else None
 
     def release_bonds(self, cell: Any) -> list | None:
-        bonded = next((n for n in self.facts(cell).neighbors if n.is_bonded), None)
+        bonded = next((n for n in self.facts(cell).neighbors if n.is_bonded), None) if cell.bonds else None
         return cell.unbond((bonded.dx, bonded.dy)) if bonded else None
 
     def wait(self, cell: Any) -> list:

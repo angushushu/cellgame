@@ -13,7 +13,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from cellgame.shared.console import use_utf8_output
+from cellgame.shared.output import print_any_text
 
 LEGACY_ENV = {**{key: value for key, value in os.environ.items() if key != "PYTHONUTF8"},
               "PYTHONIOENCODING": "cp1252"}
@@ -61,11 +61,11 @@ def test_package_command() -> None:
 def test_helper_accepts_missing_and_replaced_streams() -> None:
     legacy = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
     with patch.object(sys, "stdout", legacy), patch.object(sys, "stderr", None):
-        use_utf8_output()
+        print_any_text()
         print("细胞", end="", flush=True)
     assert legacy.buffer.getvalue() == "细胞".encode("utf-8")
     with patch.object(sys, "stdout", io.StringIO()):
-        use_utf8_output()
+        print_any_text()
 
 
 def main() -> None:

@@ -30,7 +30,7 @@ from cellgame.client.executor import RuleExecutor
 from cellgame.client.http_server import ConsoleServer
 from cellgame.client.net import ClientState, GameClient
 from cellgame.client.settings import CLIENT_OPTIONS, TITLE, resolve_client_settings
-from cellgame.shared.console import use_utf8_output
+from cellgame.shared.output import print_any_text
 from cellgame.shared.properties import PropertiesError, load_properties
 from pathlib import Path
 
@@ -102,7 +102,7 @@ async def connect_at_startup(client: GameClient, state: ClientState, url: str, n
 
 
 def main():
-    use_utf8_output()
+    print_any_text()
     ap = argparse.ArgumentParser(description="CellGame client")
     ap.add_argument("--config", help="client.properties file (created with defaults if missing)")
     ap.add_argument("--server")

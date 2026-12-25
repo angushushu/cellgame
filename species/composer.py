@@ -220,7 +220,7 @@ def decide_with_config(config, cells, neighborhood, env, constraints, tick, obse
     def choose(cell):
         empties = cell.empty_neighbors()
         neighbors = cell.surrounding()
-        birth_spaces = [(n.dx, n.dy) for n in neighbors if n.is_empty and n.block in (None, 0)]
+        birth_spaces = cell._birth_spaces()
         if config.get("release_bonds", False):
             bonded = next((n for n in neighbors if n.is_bonded), None)
             if bonded:
@@ -239,15 +239,7 @@ def decide_with_config(config, cells, neighborhood, env, constraints, tick, obse
             if unconnected:
                 n = unconnected[0]
                 return cell.bond((n.dx, n.dy))
-        enemies = []
-        for dy in (-1, 0, 1):
-            for dx in (-1, 0, 1):
-                if not (dx or dy):
-                    continue
-                i = ((dy + 1) * 3 + dx + 1) * 5
-                own, species, cell_type, _, energy = map(int, cell.neighbors[i:i + 5])
-                if species and not own:
-                    enemies.append((dx, dy, energy, cell_type))
+        enemies = [(n.dx, n.dy, n.energy, n.cell_type) for n in cell._strangers()]
         for behavior in config["order"]:
             if not config["enabled"][behavior]:
                 continue
@@ -276,9 +268,10 @@ def decide_with_config(config, cells, neighborhood, env, constraints, tick, obse
                 move = cell.move_group if cell.bonds else cell.move
                 if cue in empties:
                     return move(cue)
-                if config["move_style"] == "food" and len(cell.env) >= 11:
-                    best = max(empties, key=lambda p: cell.env[2 + (p[1] + 1) * 3 + p[0] + 1])
-                    if cell.env[2 + (best[1] + 1) * 3 + best[0] + 1] > 0:
+                if config["move_style"] == "food":
+                    food = {(n.dx, n.dy): n.food for n in neighbors}
+                    best = max(empties, key=food.__getitem__)
+                    if food[best] > 0:
                         return move(best)
                 return move(empties[(tick * 3 + cell.x * 5 + cell.y * 11) % len(empties)])
         return cell.wait()

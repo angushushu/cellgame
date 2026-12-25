@@ -3,6 +3,8 @@ import io
 import json
 import base64
 import sys
+import threading
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -70,6 +72,43 @@ def get_static(path):
     return result[0][1:]
 
 
+def read_frame(path):
+    """State and layers of a binary /api/state answer, read as the page does (readFrame in world_view.js)."""
+    body, content_type = get_static(path)
+    assert content_type == "application/octet-stream"
+    start = 4 + int.from_bytes(body[:4], "little")
+    payload = json.loads(body[4:start])
+    area = payload["world_w"] * payload["world_h"]
+    assert all((start + offset) % 4 == 0 for offset, _ in payload["layers"].values())
+    return payload, {name: np.frombuffer(body, dtype, area, start + offset)
+                     for name, (offset, dtype) in payload["layers"].items()}
+
+
+def check_frame(state):
+    """The frame carries the same map as the JSON answer, and a page that is up to date waits for news."""
+    text = request("/api/state")
+    payload, layers = read_frame("/api/state?format=binary")
+    assert payload["players"] == text["players"] and payload["has_map"] and not payload["partial"]
+    for name, layer in layers.items():
+        assert layer.tobytes() == base64.b64decode(text[f"{name}_b64"]), name
+    assert set(layers) == {"owner", "type", "organism", "bonds", "food", "energy", "biome", "material", "blocks", "fauna"}
+    since = f"/api/state?format=binary&since={payload['map_version']}"
+    with patch("client.http_server.WAIT_SECONDS", .05):
+        assert read_frame(since)[1] == {}, "the page already has this map"
+
+    def step():
+        with state.lock:
+            state.world.owner[0, 0] = 1
+            state.next_map()
+    timer = threading.Timer(.1, step)
+    timer.start()
+    started = time.monotonic()
+    newer, layers = read_frame(since)
+    assert time.monotonic() - started < 1 and newer["map_version"] == payload["map_version"] + 1
+    assert layers["owner"][0] == 1
+    timer.join()
+
+
 def main():
     state = ClientState()
     executor = RuleExecutor()
@@ -120,6 +159,7 @@ def main():
         assert np.frombuffer(base64.b64decode(payload["owner_b64"]), dtype="<i4").reshape(8, 8)[2, 3] == 1
         assert np.frombuffer(base64.b64decode(payload["owner_b64"]), dtype="<i4").reshape(8, 8)[4, 5] == 300
         assert np.frombuffer(base64.b64decode(payload["type_b64"]), dtype="<i2").reshape(8, 8)[2, 3] == 1
+        check_frame(state)
         state.connected = False
         state.loop = None
         assert set(request("/api/presets")["presets"]) == set(PRESETS)

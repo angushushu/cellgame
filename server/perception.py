@@ -34,7 +34,9 @@ _ATTRIBUTE_SOURCES = (("species", "species"), ("type", "cell_type"), ("state", "
 
 def _cell_radii(world: Any, ids: np.ndarray, base: int, inner: np.ndarray) -> np.ndarray:
     boost = world.sense_boost
-    radii = np.array([max(base, boost.get(int(cid), 0)) for cid in ids], dtype=np.int64)
+    radii = np.full(len(ids), base, dtype=np.int64)
+    if boost:
+        radii = np.array([max(base, boost.get(cid, 0)) for cid in ids.tolist()], dtype=np.int64)
     radii[inner] = 0
     return radii
 
@@ -102,7 +104,7 @@ def _apply_visibility(tiles: np.ndarray, roles_grid, visibility: dict[str, str])
 
 def _tiles(world: Any, player_id: int, window_keys, interior_keys, visibility, roles_grid):
     arrays = world.arrays
-    keys = np.union1d(window_keys, interior_keys)
+    keys = np.union1d(window_keys, interior_keys) if len(interior_keys) else window_keys
     ty, tx = np.divmod(keys, arrays.w)
     tiles = np.zeros(len(keys), dtype=TILE_DTYPE)
     tiles["x"], tiles["y"] = tx, ty
@@ -110,7 +112,7 @@ def _tiles(world: Any, player_id: int, window_keys, interior_keys, visibility, r
     tiles["occupant"] = np.where(owner == player_id, MINE, np.where(owner != 0, OTHER, EMPTY))
     for column, field in _ATTRIBUTE_SOURCES:
         tiles[column] = getattr(arrays, field)[ty, tx]
-    visible = np.isin(keys, window_keys)
+    visible = np.isin(keys, window_keys) if len(interior_keys) else np.ones(len(keys), dtype=bool)
     tiles["env_visible"] = visible
     tiles["food"] = np.where(visible, arrays.env_food[ty, tx], HIDDEN_VALUE)
     tiles["temp"] = np.where(visible, arrays.env_temp[ty, tx], 0)
@@ -137,7 +139,7 @@ def gather_observation(world: Any, player_id: int, manifest: dict[str, Any],
     return {
         "version": 2,
         "tick": world.tick,
-        "manifest": manifest_hash(manifest),
+        "manifest": world.manifest_digest if manifest is world.manifest else manifest_hash(manifest),
         "revision": 0,
         "world_run": world_run,
         "cells": _cells_table(arrays, xs, ys, roles, radii),

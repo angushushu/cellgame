@@ -24,7 +24,7 @@ function canvas() {
 }
 global.document = {createElement() { return canvas(); }};
 require(path.join(__dirname, '..', 'shared', 'world_view.js'));
-const {WorldView, intArrayFromBase64} = global.CellWorldView;
+const {WorldView, readFrame} = global.CellWorldView;
 const label = {textContent: ''}, output = canvas(), view = new WorldView(output, label);
 const owners = new Int32Array(100), types = new Int16Array(100), food = new Float32Array(100);
 owners[44] = 1; owners[45] = 2; types[45] = 1; food[46] = 4;
@@ -51,8 +51,13 @@ output.handlers.pointermove({clientX: 4.5*512/10, clientY: 4.5*512/10});
 assert(hit && hit.x === 4 && hit.y === 4, 'hover should map to world cell');
 output.handlers.pointerleave();
 assert.strictEqual(hit, null);
-const bytes = Buffer.from([0x04,0x03,0x02,0x01,0xff,0xff,0xff,0xff]);
-assert.deepStrictEqual(Array.from(intArrayFromBase64(bytes.toString('base64'), 4)), [0x01020304, -1]);
+// A frame of /api/state: length, JSON, then the raw layers (client/state_frame.py writes it).
+const header = Buffer.from(JSON.stringify({world_w: 2, world_h: 1, tick: 7, layers: {owner: [0, 'int32'], type: [8, 'int16'], food: [12, 'uint8']}}));
+const padded = Buffer.concat([header, Buffer.alloc((4 - header.length % 4) % 4, ' ')]), size = Buffer.alloc(4); size.writeUInt32LE(padded.length);
+const frame = Uint8Array.from(Buffer.concat([size, padded, Buffer.from([4,3,2,1, 255,255,255,255, 1,0,254,255, 9,8,32,32])]));
+const read = readFrame(frame.buffer);
+assert.strictEqual(read.tick, 7);
+assert.deepStrictEqual(Object.values(read.layers).map(a => Array.from(a)), [[0x01020304, -1], [1, -2], [9, 8]]);
 // A wide viewport expands the visible world horizontally without stretching tiles.
 const wideCanvas = canvas();
 wideCanvas.getBoundingClientRect = () => ({left:0,top:0,width:800,height:400});
@@ -212,4 +217,49 @@ assert.strictEqual(button.attrs['aria-pressed'], 'true');
 const restored = new WorldView(canvas(), null, {effectsEnabled:false});
 CellWorldView.attachViewModeButton(restored, {...button, listeners: {}});
 assert.strictEqual(restored.mode, '2.5d');
+// The page can choose the view a newcomer starts with; a stored choice still wins.
+delete stored['cellgame.viewMode'];
+const fresh = new WorldView(canvas(), null, {effectsEnabled:false});
+CellWorldView.attachViewModeButton(fresh, {...button, listeners: {}}, '2.5d');
+assert.strictEqual(fresh.mode, '2.5d');
+stored['cellgame.viewMode'] = '2d';
+CellWorldView.attachViewModeButton(fresh, {...button, listeners: {}}, '2.5d');
+assert.strictEqual(fresh.mode, '2d', 'the player\'s own choice beats the default');
+// The camera finds your own cells: the middle one of all, or the nearest to the view.
+const side = 40, land = new Int32Array(side * side), finder = new WorldView(canvas(), null, {effectsEnabled:false});
+for (const [x, y] of [[20, 20], [22, 20], [24, 20], [34, 34]]) land[y * side + x] = 3;
+land[5 * side + 5] = 7;
+const scene = player => ({width: side, height: side, owners: land, types: new Int32Array(side * side),
+                          food: new Uint8Array(side * side), foodScale: 12, colors: {}, myPlayer: player});
+finder.update(scene(3));
+assert.strictEqual(finder.focusOwn(true), true);
+assert.deepStrictEqual([finder.centerX, finder.centerY, finder.zoom], [24.5, 20.5, 4], 'the own cell nearest to the middle of all');
+finder.setZoom(8); finder.centerX = 34; finder.centerY = 33;
+finder.focusOwn();
+assert.deepStrictEqual([finder.centerX, finder.centerY, finder.zoom], [34.5, 34.5, 8], 'nearest to the view, never zooming out');
+finder.update(scene(9));
+assert.strictEqual(finder.focusOwn(true), false, 'no cells yet');
+assert.deepStrictEqual([finder.centerX, finder.centerY], [34.5, 34.5], 'and then the camera stays');
+// Two fingers zoom around the point between them; the one that stays goes on dragging.
+const listeners = {}, glass = {...canvas(), addEventListener(name, call) { (listeners[name] = listeners[name] || []).push(call); }};
+const touchView = new WorldView(glass, null, {effectsEnabled: false});
+touchView.update(scene(3)); touchView.setZoom(2);
+const touch = (name, id, x, y) => {
+  let stopped = false;
+  const event = {pointerType: 'touch', pointerId: id, button: 0, buttons: 1, clientX: x, clientY: y, preventDefault() {}, stopImmediatePropagation() { stopped = true; }};
+  for (const call of listeners[name]) if (!stopped) call(event);
+};
+touch('pointerdown', 1, 200, 256); touch('pointerdown', 2, 300, 256);
+const between = touchView.screenToWorld(250 / 512, .5);
+touch('pointermove', 1, 150, 256); touch('pointermove', 2, 350, 256);
+assert(Math.abs(touchView.zoom - 4) < 1e-9, 'twice as far apart, twice as large');
+const still = touchView.screenToWorld(250 / 512, .5);
+assert(Math.hypot(still.x - between.x, still.y - between.y) < .3, 'the land between the fingers stays there');
+touch('pointerup', 2, 350, 256);
+const kept = touchView.screenToWorld(150 / 512, .5);
+touch('pointermove', 1, 180, 256);
+const moved = touchView.screenToWorld(180 / 512, .5);
+assert(Math.hypot(moved.x - kept.x, moved.y - kept.y) < 1e-6 && Math.abs(touchView.zoom - 4) < 1e-9);
+touch('pointerup', 1, 180, 256);
+assert(!touchView.drag && !touchView.turning);
 console.log('WORLD VIEW TEST PASSED');
