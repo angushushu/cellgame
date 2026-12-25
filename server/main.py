@@ -20,13 +20,14 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from cellgame.server.net import GameServer
-from cellgame.server.settings import (GAME_MODES, PRESETS, SCOREBOARD_CHOICES, SERVER_OPTIONS, SPAWN_MODES,
-                                      SPEEDS, TITLE, check_scoreboard_title, resolve_scoreboard,
+from cellgame.server.settings import (GAME_MODES, NATIVE_CHOICES, NATIVE_WORLDS, PRESETS, SCOREBOARD_CHOICES,
+                                      SERVER_OPTIONS, SPAWN_MODES, SPEEDS, TITLE, check_scoreboard_title, resolve_scoreboard,
                                       resolve_server_settings)
 from cellgame.server.leaderboard import objective_title
 from cellgame.server.sim_process import sim_loop
 from cellgame.server.world_rules import WorldRuleEngine
 from cellgame.shared.manifest import ManifestError, PERCEPTION_MODELS, METRICS, build_manifest
+from cellgame.shared.output import print_any_text
 from cellgame.shared.properties import PropertiesError, load_properties
 from cellgame.shared.world_parameters import DEFAULTS, BOUNDS
 
@@ -72,6 +73,19 @@ def resolve_manifest(world_rules_path, perception=None, radius=None, metric=None
     return build_manifest(overrides)
 
 
+def world_parameters_for(settings):
+    """Host's settings > the world rule file's WORLD_PARAMETERS > the engine's defaults."""
+    given = {key: settings[key] for key in DEFAULTS if settings.get(key) is not None}
+    return {**WorldRuleEngine(world_rules_path(settings)).parameters, **given}
+
+
+def preset_defaults():
+    """What each bundled world uses for settings left empty; the observatory's world builder shows it."""
+    return {name: {"world_size": resolve_manifest(path)["world"]["width"],
+                   "world_parameters": WorldRuleEngine(path).parameters}
+            for name, path in PRESET_FILES.items()}
+
+
 def world_rules_path(settings):
     return settings["world_rules"] or PRESET_FILES[settings["world_preset"]]
 
@@ -105,12 +119,13 @@ def build_parser():
     ap.add_argument("--leaderboard", choices=("on", "off"), help="old switch: on = --scoreboard cells")
     ap.add_argument("--game-mode", choices=GAME_MODES,
                     help="mixed: species programs and live commands / auto: programs only / manual: commands only")
+    ap.add_argument("--natives", choices=NATIVE_CHOICES, help="solo: a hunting species joins while one person plays alone; default: solo in balanced and lush worlds")
     ap.add_argument("--go-rules", choices=("on", "off"), help="围棋式四邻域与无气消亡")
     world_options = ap.add_mutually_exclusive_group()
     world_options.add_argument("--world-rules", help="path to a custom world rules file")
     world_options.add_argument("--world-preset", choices=PRESETS, help="choose a bundled world preset")
     ap.add_argument("--seed", type=int,
-                    help="world seed; defaults to 0, or to a random seed when the map is private")
+                    help="world seed; a new random world every start by default")
     ap.add_argument("--record", help="save world playback as a new JSONL file")
     ap.add_argument("--perception", choices=PERCEPTION_MODELS, help="perception model; legacy keeps 0.1.x behavior")
     ap.add_argument("--sense-radius", type=int, help="radius (radius model) or external radius (blanket model)")
@@ -181,6 +196,13 @@ def spawn_point(settings, manifest):
     return x, y
 
 
+def resolve_natives(settings):
+    if settings["game_mode"] == "manual":
+        return "off"                     # species programs do not run in a manual world
+    tuned = not settings["world_rules"] and settings["world_preset"] in NATIVE_WORLDS
+    return settings["natives"] or ("solo" if tuned else "off")
+
+
 def describe_scoreboard(settings):
     if settings["scoreboard"] == "off":
         return "关"
@@ -198,7 +220,12 @@ def describe_spawn(settings, manifest):
     return {"spread": "尽量远离其他物种", "random": "随机位置"}[mode]
 
 
-def describe(settings, manifest):
+def describe_economy(world_parameters):
+    p = world_parameters
+    return f"移动 {p['move_cost']} · 攻击 {p['attack_cost']} · 繁殖 {p['reproduce_cost']} · 进食最多 +{p['eat_gain']}"
+
+
+def describe(settings, manifest, world_parameters):
     rules = settings["world_rules"] or f"预设 {settings['world_preset']}"
     perception = manifest["perception"]
     return "\n".join([
@@ -207,15 +234,18 @@ def describe(settings, manifest):
         f"  观察页地图 {manifest['visibility']['spectator']}",
         f"  相连支援   {manifest['combat']['bonded_support_percent']}%",
         f"  地图      {manifest['world']['width']}×{manifest['world']['height']}",
+        f"  经济      {describe_economy(world_parameters)}",
         f"  速度      {settings['game_speed']}：每 {settings['tick_ms']} 毫秒一个时刻",
         f"  出生      {describe_spawn(settings, manifest)}",
         f"  计分板    {describe_scoreboard(settings)}",
         f"  游戏模式   {GAME_MODE_LABELS[settings['game_mode']]}",
+        f"  原住民    {'一个人玩时来一个' if settings['natives'] == 'solo' else '没有'}",
         f"  地址      ws://{settings['host']}:{settings['port']}   观察页 http://localhost:{settings['http_port']}/",
     ])
 
 
 def main():
+    print_any_text()
     ap = build_parser()
     args = ap.parse_args()
     settings = load_settings(ap, args)
@@ -230,6 +260,10 @@ def main():
         manifest = manifest_for(settings)
     except ManifestError as exc:
         ap.error(f"世界清单无效: {exc}")
+    try:
+        world_parameters = world_parameters_for(settings)
+    except ValueError as exc:
+        ap.error(f"世界规则文件 {world_rules_path(settings)}：{exc}")
     if args.leaderboard is not None and args.scoreboard is None:
         settings["scoreboard"] = None   # the old switch on the command line beats the file
     settings["scoreboard"] = resolve_scoreboard(settings, manifest["visibility"]["spectator"] == "full")
@@ -237,23 +271,40 @@ def main():
     problem = check_scoreboard_title(settings["scoreboard_title"]) or check_play_settings(settings, manifest)
     if problem:
         ap.error(problem)
-    if settings["seed"] is None:
-        # A known seed would let players rebuild a private world's food map.
-        private = manifest["visibility"]["spectator"] != "full"
-        settings["seed"] = secrets.randbelow(2 ** 31) if private else 0
+    settings["natives"] = resolve_natives(settings)
+    fixed_seed = settings["seed"] is not None
+    if not fixed_seed:
+        settings["seed"] = secrets.randbelow(2 ** 31)
     if args.check_config:
-        print("[server] 设置有效：\n" + describe(settings, manifest), flush=True)
+        print("[server] 设置有效：\n" + describe(settings, manifest, world_parameters), flush=True)
         return
-    run_server(settings, manifest)
+    # A known seed would let players rebuild a private world's food map.
+    if not fixed_seed and manifest["visibility"]["spectator"] == "full":
+        print(f"[server] 这个世界的种子是 {settings['seed']}；想再来一次，在 server.properties 里写 seed={settings['seed']}", flush=True)
+    run_server(settings, manifest, world_parameters)
 
 
-def run_server(settings, manifest):
+async def run_until_signal(server):
+    """Run the game until Ctrl+C or a stop request, then close it in order.
+
+    The handler only leaves the loop a message. Raising SystemExit in it, at
+    whatever point the loop is, can drop a callback that a task waits for, and
+    then the server never ends and keeps its ports.
+    """
+    loop, game = asyncio.get_running_loop(), asyncio.ensure_future(server.run())
+    for number in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(number, lambda *_: loop.call_soon_threadsafe(game.cancel))
+    await asyncio.wait([game])
+    if not game.cancelled():
+        game.result()      # it failed by itself, e.g. the port is taken
+
+
+def run_server(settings, manifest, world_parameters):
     rules_path = world_rules_path(settings)
     # "fork" does not exist on Windows; "spawn" works on both.
     ctx = mp.get_context("spawn" if sys.platform == "win32" else "fork")
     cmd_queue = ctx.Queue()
     event_queue = ctx.Queue()
-    world_parameters = {key: settings[key] for key in DEFAULTS}
     config = {
         "world_w": manifest["world"]["width"], "world_h": manifest["world"]["height"],
         "manifest": manifest,
@@ -283,6 +334,7 @@ def run_server(settings, manifest):
                             "perception": manifest["perception"],
                             "game_speed": settings["game_speed"],
                             "world_size": manifest["world"]["width"],
+                            "presets": preset_defaults(),
                             "spawn": describe_spawn(settings, manifest),
                             "spawn_settings": {"mode": settings["spawn_mode"], "distance": settings["spawn_distance"],
                                                "radius": settings["spawn_radius"], "x": settings["spawn_x"],
@@ -291,16 +343,11 @@ def run_server(settings, manifest):
                             "scoreboard": settings["scoreboard"],
                             "scoreboard_title": (None if settings["scoreboard"] == "off" else
                                                  settings["scoreboard_title"] or objective_title(settings["scoreboard"])),
-                            "game_mode": settings["game_mode"],
+                            "game_mode": settings["game_mode"], "natives": settings["natives"],
                         }, manifest=manifest)
 
-    def shutdown(*_):
-        sys.exit(0)
-
-    signal.signal(signal.SIGINT, shutdown)
-    signal.signal(signal.SIGTERM, shutdown)
     try:
-        asyncio.run(server.run())
+        asyncio.run(run_until_signal(server))
     finally:
         cmd_queue.put(("shutdown",))
         sim.join(timeout=2)

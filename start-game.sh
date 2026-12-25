@@ -57,7 +57,8 @@ case "$ROLE" in
     client) say "starting client; settings file: $ROOT/client.properties"; run_client "$@" ;;
     game)
         say "starting the world in the background ..."
-        run_server &
+        # Not run_server: $! would be the shell around it, and stopping that leaves the server running.
+        "$PY" -m server.main --config "$ROOT/server.properties" &
         SERVER=$!
         trap 'kill "$SERVER" 2>/dev/null || true' EXIT INT TERM
         sleep 2

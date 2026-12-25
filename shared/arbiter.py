@@ -28,15 +28,16 @@ LINK_ACTIONS = (Action.BOND, Action.UNBOND, Action.TRANSFER)
 DIRECTIONS = [(dx, dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if (dx, dy) != (0, 0)]
 
 
-def _det_hash(*ints):
-    """Deterministic 64-bit mix (splitmix-style). Never uses random."""
-    h = 0x9E3779B97F4A7C15
-    for v in ints:
-        h ^= (int(v) + 0x9E3779B97F4A7C15 + ((h << 6) & 0xFFFFFFFFFFFFFFFF) + (h >> 2))
-        h &= 0xFFFFFFFFFFFFFFFF
-        h ^= h >> 33
-        h = (h * 0xFF51AFD7ED558CCD) & 0xFFFFFFFFFFFFFFFF
-        h ^= h >> 33
+def _det_hash(tick, *columns):
+    """Deterministic 64-bit mix (splitmix-style) of each row. Never uses random."""
+    offset, factor = np.uint64(0x9E3779B97F4A7C15), np.uint64(0xFF51AFD7ED558CCD)
+    columns = np.broadcast_arrays(np.atleast_1d(tick), *columns)
+    h = np.full(columns[0].shape, offset, dtype=np.uint64)
+    for column in columns:   # unsigned arrays wrap around, as the mix needs
+        h ^= column.astype(np.uint64) + offset + (h << np.uint64(6)) + (h >> np.uint64(2))
+        h ^= h >> np.uint64(33)
+        h *= factor
+        h ^= h >> np.uint64(33)
     return h
 
 
@@ -145,8 +146,7 @@ def _winners(rows, arrays, tick):
     independent = rows.is_(*LINK_ACTIONS, Action.MOVE_GROUP)
     key[independent] = 2 * w * h + rows.sx[independent].astype(np.int64) * h + rows.sy[independent]
     order = np.lexsort((
-        np.array([_det_hash(tick, int(a), int(b), int(c), int(d))
-                  for a, b, c, d in zip(rows.tx, rows.ty, rows.sx, rows.sy)], dtype=np.uint64),
+        _det_hash(tick, rows.tx, rows.ty, rows.sx, rows.sy),
         -strength,          # higher strength first
         tgt_class,          # own > empty > other
         key,                # group

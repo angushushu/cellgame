@@ -1,6 +1,7 @@
 """Where a new species lands (server.properties spawn-mode and friends).
 
-near    about ``distance`` tiles from the nearest other species, so species meet
+near    about ``distance`` tiles from the nearest other species, so species meet,
+        on ground about as fertile as everyone else gets
 spread  as far as possible from every other species (the original behaviour)
 random  anywhere on the map
 point   within ``radius`` tiles of a fixed spawn point, away from the crowd there
@@ -15,6 +16,9 @@ from dataclasses import dataclass
 import numpy as np
 
 CANDIDATES = 96          # random centres considered per spawn
+NEAR_CANDIDATES = 512    # near needs several at the right distance to choose the ground from
+DISTANCE_SLACK = 4       # near: tiles off the requested distance that are as good as exact
+FERTILE_SHARE = 0.7      # near: starts have more food around them than this share of the map
 MAX_SAMPLED_CELLS = 2048  # bounded work in crowded late-game worlds
 CLUSTER_MARGIN = 8       # cells land up to this far from the centre
 
@@ -49,12 +53,24 @@ def _nearest(cx: np.ndarray, cy: np.ndarray, xs: np.ndarray, ys: np.ndarray) -> 
     return np.sqrt(np.min(squared, axis=1))
 
 
+def _food_around(food: np.ndarray, cx: np.ndarray, cy: np.ndarray) -> np.ndarray:
+    """Share of tiles with food where a cluster around each candidate would land."""
+    height, width = food.shape
+    total = np.zeros((height + 1, width + 1))
+    total[1:, 1:] = np.cumsum(np.cumsum(food > 0, axis=0), axis=1)
+    x0, x1 = np.maximum(cx - CLUSTER_MARGIN, 0), np.minimum(cx + CLUSTER_MARGIN + 1, width)
+    y0, y1 = np.maximum(cy - CLUSTER_MARGIN, 0), np.minimum(cy + CLUSTER_MARGIN + 1, height)
+    inside = total[y1, x1] - total[y0, x1] - total[y1, x0] + total[y0, x0]
+    return inside / ((x1 - x0) * (y1 - y0))
+
+
 def _candidates(width: int, height: int, rules: SpawnRules, rng: np.random.Generator):
     margin_x = min(CLUSTER_MARGIN, max(0, (width - 1) // 2))
     margin_y = min(CLUSTER_MARGIN, max(0, (height - 1) // 2))
     if rules.mode != "point":
-        return (rng.integers(margin_x, width - margin_x, size=CANDIDATES),
-                rng.integers(margin_y, height - margin_y, size=CANDIDATES))
+        count = NEAR_CANDIDATES if rules.mode == "near" else CANDIDATES
+        return (rng.integers(margin_x, width - margin_x, size=count),
+                rng.integers(margin_y, height - margin_y, size=count))
     px, py = rules.point if rules.point is not None else (width // 2, height // 2)
     angle = rng.uniform(0, 2 * np.pi, size=CANDIDATES)
     reach = rules.radius * np.sqrt(rng.uniform(0, 1, size=CANDIDATES))   # uniform over the disc
@@ -64,19 +80,29 @@ def _candidates(width: int, height: int, rules: SpawnRules, rng: np.random.Gener
 
 
 def choose_center(owner: np.ndarray, player_id: int, rules: SpawnRules,
-                  rng: np.random.Generator) -> tuple[int, int]:
-    """Centre of the new species' starting cluster on an (h, w) owner grid."""
+                  rng: np.random.Generator, food: np.ndarray | None = None) -> tuple[int, int]:
+    """Centre of the new species' starting cluster on an (h, w) owner grid.
+
+    With the ``food`` grid, near mode gives every species similar ground: the
+    place should matter less than the design."""
     height, width = owner.shape
     cx, cy = _candidates(width, height, rules, rng)
     xs, ys = _others(owner, player_id, rng)
-    if rules.mode == "random" or not len(xs):
-        best = 0
-    elif rules.mode == "near":
+    if rules.mode == "near":
         # Never inside another species' cluster, otherwise as close to the
         # requested distance as the candidates allow.
-        nearest = _nearest(cx, cy, xs, ys)
-        error = np.abs(nearest - rules.distance) + np.where(nearest < 2 * CLUSTER_MARGIN, 10_000, 0)
-        best = int(np.argmin(error))
+        error = np.zeros(len(cx))
+        if len(xs):
+            nearest = _nearest(cx, cy, xs, ys)
+            error = np.abs(nearest - rules.distance) + np.where(nearest < 2 * CLUSTER_MARGIN, 10_000, 0)
+        if food is None:
+            best = int(np.argmin(error))
+        else:
+            around = _food_around(food, cx, cy)
+            unlike = np.abs(around - np.quantile(around, FERTILE_SHARE))
+            best = int(np.lexsort((unlike, np.maximum(error, DISTANCE_SLACK)))[0])
+    elif rules.mode == "random" or not len(xs):
+        best = 0
     else:                                   # spread, or the least crowded spot near the point
         best = int(np.argmax(_nearest(cx, cy, xs, ys)))
     return int(cx[best]), int(cy[best])

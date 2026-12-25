@@ -21,14 +21,14 @@ from cellgame.shared.models import (
     WorldArrays,
 )
 from cellgame.shared.combat import defense as combat_defense
-from cellgame.shared.manifest import DEFAULT_RULES, compile_rules, default_manifest
+from cellgame.shared.manifest import DEFAULT_RULES, compile_rules, default_manifest, manifest_hash
 from cellgame.shared.observation import (
     BOUNDARY, DIED_ATTACK, DIED_SELF, DIED_STARVED, EVENT_BORN, EVENT_DIED, EVENT_DTYPE,
     EVENT_RESULT, INTERIOR,
 )
 from cellgame.shared.tick_utils import compute_delta, expand_neighborhood
 from cellgame.shared.world_parameters import DEFAULTS, action_cost
-from .organisms import Organisms
+from .organisms import Organisms, bonded_components
 from .terrain import generate_blocks, generate_terrain
 from .spawning import SpawnRules, choose_center
 from .wildlife import MEAT, TOUGHNESS, population, seed_wildlife, step_wildlife
@@ -41,7 +41,7 @@ DIRECTIONS = [(dx, dy) for dy in (-1, 0, 1) for dx in (-1, 0, 1) if (dx, dy) != 
 
 class WorldState:
     def __init__(self, w=256, h=256, seed=0):
-        self.w, self.h = w, h
+        self.w, self.h, self.seed = w, h, seed
         self.arrays = WorldArrays(w, h)
         self.tick = 0
         self.version = 0
@@ -52,6 +52,7 @@ class WorldState:
         self.organisms = Organisms()
         self.next_cell_id = 1
         self.manifest = default_manifest()
+        self.manifest_digest = manifest_hash(self.manifest)
         self.rules = DEFAULT_RULES
         self.spawn_rules = SpawnRules()   # where new species land; the server sets it
         self.last_kills = {}            # player id -> enemy cells it defeated this tick
@@ -59,7 +60,6 @@ class WorldState:
         self.sense_boost = {}       # cell_id -> radius for the next observation
         self.player_events = {}     # player_id -> [(kind, cell_id, action, code, other)]
         self.last_applied = np.zeros(0, dtype=bool)
-        self._last_organism_metadata = {}
         self.rng = np.random.default_rng(seed)
         self._visual_events = []
         self._visual_counts = {}
@@ -87,44 +87,15 @@ class WorldState:
     def configure(self, manifest):
         """Adopt a validated manifest's rules (perception, roles, actions)."""
         self.manifest = manifest
+        self.manifest_digest = manifest_hash(manifest)
         self.rules = compile_rules(manifest)
 
     # -- roles -----------------------------------------------------------------
     def component_labels(self):
         """(h, w) int64 labels of bonded components; -1 for empty tiles."""
-        A = self.arrays
-        ys, xs = np.where(A.owner != 0)
-        flat = np.full(self.w * self.h, -1, dtype=np.int64)
-        index = ys.astype(np.int64) * self.w + xs
-        flat[index] = np.arange(len(index))
-        u, v = [], []
-        for bit, (dx, dy) in enumerate(DIRECTIONS):
-            if (dy, dx) <= (0, 0):
-                continue  # each bond is stored on both ends; scan one direction
-            has = (A.bonds[ys, xs] & (1 << bit)) != 0
-            nx, ny = xs[has] + dx, ys[has] + dy
-            inside = (nx >= 0) & (nx < self.w) & (ny >= 0) & (ny < self.h)
-            target = flat[ny[inside].astype(np.int64) * self.w + nx[inside]]
-            ok = target >= 0
-            u.append(np.arange(len(index))[has][inside][ok])
-            v.append(target[ok])
-        parent = np.arange(len(index))
-        if u:
-            u, v = np.concatenate(u), np.concatenate(v)
-            while len(u):
-                pu, pv = parent[u], parent[v]
-                if np.array_equal(pu, pv):
-                    break
-                low = np.minimum(pu, pv)
-                np.minimum.at(parent, pu, low)
-                np.minimum.at(parent, pv, low)
-                while True:  # pointer jumping
-                    jumped = parent[parent]
-                    if np.array_equal(jumped, parent):
-                        break
-                    parent = jumped
+        ys, xs, first = bonded_components(self.arrays.owner, self.arrays.bonds)
         labels = np.full((self.h, self.w), -1, dtype=np.int64)
-        labels[ys, xs] = parent
+        labels[ys, xs] = first
         return labels
 
     def roles(self):
@@ -257,8 +228,8 @@ class WorldState:
     # -- player lifecycle -------------------------------------------------
     def spawn_player(self, player_id, species_id, count=20, seed=None):
         """Place a starting cluster where the world's spawn rules say (spawning.py)."""
-        rng = np.random.default_rng(seed if seed is not None else player_id * 7919 + 13)
-        cx, cy = choose_center(self.arrays.owner, player_id, self.spawn_rules, rng)
+        rng = np.random.default_rng(seed if seed is not None else (player_id * 7919 + 13, self.seed or 0))
+        cx, cy = choose_center(self.arrays.owner, player_id, self.spawn_rules, rng, self.arrays.env_food)
         placed = 0
         tries = 0
         while placed < count and tries < count * 200:
@@ -318,18 +289,21 @@ class WorldState:
         counts = {"move": 0, "attack": 0, "reproduce": 0, "eat": 0,
                   "change": 0, "state": 0, "die": 0}
         kills = self.last_kills
+        # The rows are applied one after the other because each may change what
+        # the next one finds; plain integers index far faster than NumPy's.
         act = arr["action"].astype(int)
-        sx, sy = arr["src_x"].astype(int), arr["src_y"].astype(int)
-        tx, ty = arr["tgt_x"].astype(int), arr["tgt_y"].astype(int)
-        strength = arr["strength"].astype(int)
-        param = arr["param"].astype(int)
+        sx, sy, tx, ty, strength, param = (arr[name].tolist() for name in (
+            "src_x", "src_y", "tgt_x", "tgt_y", "strength", "param"))
+        player_ids = player_ids.tolist()
+        cost_of = {action: action_cost(action, self.constraints) for action in Action}
+        rows_of = {action: np.flatnonzero(act == int(action)).tolist() for action in Action}
         A = self.arrays
 
         def alive(i):
             return A.owner[sy[i], sx[i]] == player_ids[i]
 
         # DIE
-        for i in np.where(act == int(Action.DIE))[0]:
+        for i in rows_of[Action.DIE]:
             if alive(i):
                 self._visual("death", sx[i], sy[i], sx[i], sy[i], player_ids[i], A.cell_type[sy[i], sx[i]])
                 self._event(player_ids[i], EVENT_DIED, A.cell_id[sy[i], sx[i]], int(Action.DIE), DIED_SELF)
@@ -338,21 +312,21 @@ class WorldState:
                 applied[i] = True
                 counts["die"] += 1
         # CHANGE
-        for i in np.where(act == int(Action.CHANGE))[0]:
-            if alive(i) and A.energy[sy[i], sx[i]] >= action_cost(Action.CHANGE, self.constraints):
+        for i in rows_of[Action.CHANGE]:
+            if alive(i) and A.energy[sy[i], sx[i]] >= cost_of[Action.CHANGE]:
                 A.cell_type[sy[i], sx[i]] = param[i]
-                A.energy[sy[i], sx[i]] -= action_cost(Action.CHANGE, self.constraints)
+                A.energy[sy[i], sx[i]] -= cost_of[Action.CHANGE]
                 applied[i] = True
                 counts["change"] += 1
         # SET_STATE changes one public integer on the actor, at no energy
         # cost. It is still the cell's only action for this tick.
-        for i in np.where(act == int(Action.SET_STATE))[0]:
+        for i in rows_of[Action.SET_STATE]:
             if alive(i):
                 A.state[sy[i], sx[i]] = param[i]
                 applied[i] = True
                 counts["state"] += 1
         # SENSE widens this cell's perception for the next observation only.
-        for i in np.where(act == int(Action.SENSE))[0]:
+        for i in rows_of[Action.SENSE]:
             cost = param[i] * self.rules.sense_cost_per_radius
             if alive(i) and A.energy[sy[i], sx[i]] >= cost:
                 A.energy[sy[i], sx[i]] -= cost
@@ -361,11 +335,11 @@ class WorldState:
                 counts["sense"] = counts.get("sense", 0) + 1
         # Connections are reciprocal and only join cells of the same owner.
         for action, connect in ((Action.UNBOND, False), (Action.BOND, True)):
-            for i in np.where(act == int(action))[0]:
+            for i in rows_of[action]:
                 if alive(i) and A.owner[ty[i], tx[i]] == player_ids[i]:
                     self._set_bond(sx[i], sy[i], tx[i], ty[i], connect)
                     applied[i] = True
-        for i in np.where(act == int(Action.TRANSFER))[0]:
+        for i in rows_of[Action.TRANSFER]:
             direction = (tx[i] - sx[i], ty[i] - sy[i])
             if alive(i) and A.owner[ty[i], tx[i]] == player_ids[i] and direction in DIRECTIONS and A.bonds[sy[i], sx[i]] & (1 << DIRECTIONS.index(direction)):
                 amount = min(param[i], max(0, int(A.energy[sy[i], sx[i]]) - 1), 32767 - int(A.energy[ty[i], tx[i]]))
@@ -375,7 +349,7 @@ class WorldState:
                 if amount:
                     self._visual("share", sx[i], sy[i], tx[i], ty[i], player_ids[i])
         # EAT
-        for i in np.where(act == int(Action.EAT))[0]:
+        for i in rows_of[Action.EAT]:
             if alive(i):
                 food = A.env_food[ty[i], tx[i]]
                 if food > 0:
@@ -391,11 +365,11 @@ class WorldState:
                     applied[i] = True
                     counts["eat"] += 1
         # REPRODUCE
-        for i in np.where(act == int(Action.REPRODUCE))[0]:
-            if alive(i) and A.energy[sy[i], sx[i]] >= max(self.constraints["reproduce_min_energy"], action_cost(Action.REPRODUCE, self.constraints)) \
+        for i in rows_of[Action.REPRODUCE]:
+            if alive(i) and A.energy[sy[i], sx[i]] >= max(self.constraints["reproduce_min_energy"], cost_of[Action.REPRODUCE]) \
                     and A.owner[ty[i], tx[i]] == 0 and A.blocks[ty[i], tx[i]] == 0 \
                     and A.fauna[ty[i], tx[i]] == 0:
-                A.energy[sy[i], sx[i]] -= action_cost(Action.REPRODUCE, self.constraints)
+                A.energy[sy[i], sx[i]] -= cost_of[Action.REPRODUCE]
                 parent_id = int(A.organism[sy[i], sx[i]])
                 if not parent_id:
                     parent_id = self.organisms.create(player_ids[i], self.tick)
@@ -415,8 +389,8 @@ class WorldState:
                     self._set_bond(sx[i], sy[i], tx[i], ty[i], True)
                 counts["reproduce"] += 1
         # MOVE
-        for i in np.where(act == int(Action.MOVE))[0]:
-            move_cost = action_cost(Action.MOVE, self.constraints) + (self.constraints["armor_move_surcharge"] if A.cell_type[sy[i], sx[i]] == ARMOR_TYPE else 0)
+        for i in rows_of[Action.MOVE]:
+            move_cost = cost_of[Action.MOVE] + (self.constraints["armor_move_surcharge"] if A.cell_type[sy[i], sx[i]] == ARMOR_TYPE else 0)
             if A.blocks[ty[i], tx[i]]:
                 move_cost += self.constraints["push_cost"]
             if alive(i) and A.bonds[sy[i], sx[i]] == 0 and A.energy[sy[i], sx[i]] >= move_cost \
@@ -437,9 +411,9 @@ class WorldState:
         # destinations and every member's energy are checked before mutation.
         # Components under attack stay put, so an attack cannot hit a different
         # same-owner cell that moved into the victim's previous position.
-        proposals = sorted(np.where(act == int(Action.MOVE_GROUP))[0], key=lambda i: (sy[i], sx[i]))
+        proposals = sorted(rows_of[Action.MOVE_GROUP], key=lambda i: (sy[i], sx[i]))
         visited, moved = set(), set()
-        attacked = {(int(tx[i]), int(ty[i])) for i in np.where(act == int(Action.ATTACK))[0]}
+        attacked = {(int(tx[i]), int(ty[i])) for i in rows_of[Action.ATTACK]}
         for i in proposals:
             start = (int(sx[i]), int(sy[i]))
             if start in visited or not alive(i) or not A.bonds[start[1], start[0]]:
@@ -468,7 +442,7 @@ class WorldState:
                 continue
             coords = sorted(component, key=lambda p: (p[1], p[0]))
             xs = np.array([x for x, y in coords]); ys = np.array([y for x, y in coords])
-            costs = action_cost(Action.MOVE, self.constraints) + (A.cell_type[ys, xs] == ARMOR_TYPE) * self.constraints["armor_move_surcharge"]
+            costs = cost_of[Action.MOVE] + (A.cell_type[ys, xs] == ARMOR_TYPE) * self.constraints["armor_move_surcharge"]
             costs = costs + (A.blocks[ys + dy, xs + dx] != 0) * self.constraints["push_cost"]
             if np.any(A.energy[ys, xs] < costs):
                 continue
@@ -489,7 +463,7 @@ class WorldState:
         self.last_group_followers = np.array(
             [i for i in proposals if not applied[i] and (int(sx[i]), int(sy[i])) in moved], dtype=np.int64)
         # ATTACK (lands only if the victim is still the same owner's cell)
-        for i in np.where(act == int(Action.ATTACK))[0]:
+        for i in rows_of[Action.ATTACK]:
             x, y = int(tx[i]), int(ty[i])
             if snap_owner[y, x] == 0 and snap_fauna[y, x] != 0:
                 if self._hunt(i, x, y, int(snap_fauna[y, x]), alive(i), sx[i], sy[i], strength[i], player_ids[i]):
@@ -509,7 +483,7 @@ class WorldState:
                     applied[i] = True
                     counts["attack"] += 1
                 continue
-            if alive(i) and A.energy[sy[i], sx[i]] >= action_cost(Action.ATTACK, self.constraints) \
+            if alive(i) and A.energy[sy[i], sx[i]] >= cost_of[Action.ATTACK] \
                     and snap_owner[ty[i], tx[i]] != 0 \
                     and snap_owner[ty[i], tx[i]] != player_ids[i] \
                     and strength[i] > int(combat_defense(snap_energy, snap_type, snap_bonds, [tx[i]], [ty[i]],
@@ -522,7 +496,7 @@ class WorldState:
                 self._event(A.owner[ty[i], tx[i]], EVENT_DIED, A.cell_id[ty[i], tx[i]], int(Action.ATTACK), DIED_ATTACK)
                 self._clear_cell(tx[i], ty[i])
                 applied[i] = True
-                new_energy = int(A.energy[sy[i], sx[i]]) + (victim_energy * self.constraints["attack_reward_percent"]) // 100 - action_cost(Action.ATTACK, self.constraints)
+                new_energy = int(A.energy[sy[i], sx[i]]) + (victim_energy * self.constraints["attack_reward_percent"]) // 100 - cost_of[Action.ATTACK]
                 A.energy[sy[i], sx[i]] = min(32767, new_energy)
                 counts["attack"] += 1
                 kills[int(player_ids[i])] = kills.get(int(player_ids[i]), 0) + 1
@@ -666,12 +640,8 @@ class WorldState:
 
     def delta_since_last_sent(self):
         """Changes since the last call; also updates the baseline."""
-        organism_stats = self.organisms.update(self.arrays, self.tick)
-        metadata = {key: {k:v for k,v in item.items() if k not in ("cells", "energy")}
-                    for key, item in organism_stats.items()}
-        updates = {key:value for key,value in metadata.items() if self._last_organism_metadata.get(key) != value}
-        removed = list(self._last_organism_metadata.keys() - metadata.keys())
-        self._last_organism_metadata = metadata
+        self.organisms.update(self.arrays, self.tick)
+        updates, removed = self.organisms.news()
         delta = compute_delta(self._last_sent, self.arrays)
         environment = {}
         for field in ("env_food", "env_temp", "blocks", "bonds", "organism", "fauna"):
@@ -684,7 +654,7 @@ class WorldState:
 
     def refresh_entities(self):
         """Reconcile identities after topology changes, before exposing observations."""
-        return self.organisms.update(self.arrays, self.tick)
+        self.organisms.update(self.arrays, self.tick)
 
     def snapshot_arrays(self):
         # Multiprocessing queues serialize asynchronously; do not enqueue live

@@ -7,6 +7,7 @@ NumPy arrays inside payloads are packed as
 and unpacked back on decode.
 """
 import base64
+import functools
 import json
 import math
 
@@ -18,7 +19,9 @@ class ProtocolError(ValueError):
     """Malformed transport data; callers can reject it without mutating state."""
 
 
+@functools.lru_cache(maxsize=256)
 def _numeric_dtype(dtype):
+    """The little-endian form of an accepted array type; the same few occur in every message."""
     if dtype.fields is not None:
         if not dtype.names or len(dtype.names) > 64:
             raise ProtocolError("invalid record fields")
@@ -42,22 +45,29 @@ def _numeric_dtype(dtype):
     return dtype.newbyteorder('<')
 
 
+@functools.lru_cache(maxsize=256)
+def _description(dtype):
+    """How a type is written on the wire. str() of a structured type does not parse back, so it adds descr."""
+    fields = None if dtype.fields is None else [[str(name), str(t)] for name, t in dtype.descr]
+    return str(dtype), fields
+
+
 def array_to_b64(arr):
     arr = np.asarray(arr)
     dtype = _numeric_dtype(arr.dtype)
     if arr.ndim > 4 or arr.nbytes > MAX_ARRAY_BYTES:
         raise ProtocolError("array exceeds transport limits")
     arr = np.ascontiguousarray(arr.astype(dtype, copy=False)).reshape(arr.shape)
+    name, fields = _description(arr.dtype)
     out = {
-        "dtype": str(arr.dtype),
+        "dtype": name,
         "shape": list(arr.shape),
         "data": base64.b64encode(arr.tobytes()).decode("ascii"),
         "byteorder": "little",
         "order": "C",
     }
-    # str() of a structured dtype does not parse back; keep descr.
-    if arr.dtype.fields is not None:
-        out["descr"] = [[str(name), str(t)] for name, t in arr.dtype.descr]
+    if fields is not None:
+        out["descr"] = [list(field) for field in fields]
     return out
 
 

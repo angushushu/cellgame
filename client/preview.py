@@ -30,6 +30,7 @@ def run_preview(source, ticks=200, size=32, rival_source=None, seed=0, world_rul
     world = WorldState(size, size, seed=seed)
     path = world_rules_path or os.path.join(os.path.dirname(os.path.dirname(__file__)), "server", "default_world_rules.py")
     rules = WorldRuleEngine(path)
+    world.constraints.update(rules.parameters)
     if rules.ns.get("GENERATE_BLOCKS", True):
         world.seed_blocks(seed)
     manifest = copy.deepcopy(world.manifest)
