@@ -91,6 +91,14 @@ def sim_loop(cmd_queue, event_queue, config):
             recording.write(encode_msg(event[0], data=list(event[1:])) + "\n")
         event_queue.put(event)
 
+    def finish():
+        if recording is not None:
+            recording.close()
+        # Nobody reads the event queue any more; without this, exit would
+        # wait forever for its feeder thread to flush into a full pipe.
+        if hasattr(event_queue, "cancel_join_thread"):
+            event_queue.cancel_join_thread()
+
     emit(("snapshot", world.snapshot_arrays()))
 
     # When the server process is killed outright (no shutdown command), this
@@ -98,12 +106,7 @@ def sim_loop(cmd_queue, event_queue, config):
     parent = multiprocessing.parent_process()
     while True:
         if parent is not None and not parent.is_alive():
-            if recording is not None:
-                recording.close()
-            # Nobody reads the event queue any more; without this, exit would
-            # wait forever for its feeder thread to flush into a full pipe.
-            if hasattr(event_queue, "cancel_join_thread"):
-                event_queue.cancel_join_thread()
+            finish()
             return
         t0 = time.monotonic()
         tick = world.tick
@@ -120,8 +123,7 @@ def sim_loop(cmd_queue, event_queue, config):
                 break
             kind = cmd[0]
             if kind == "shutdown":
-                if recording is not None:
-                    recording.close()
+                finish()
                 return
             if kind == "join":
                 _, pid, name, *extra = cmd
@@ -178,8 +180,7 @@ def sim_loop(cmd_queue, event_queue, config):
                 continue
             kind = cmd[0]
             if kind == "shutdown":
-                if recording is not None:
-                    recording.close()
+                finish()
                 return
             if kind == "intentions":
                 _, pid, intent_tick, data = cmd

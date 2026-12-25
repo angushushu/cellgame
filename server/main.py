@@ -294,19 +294,21 @@ def run_server(settings, manifest):
                             "game_mode": settings["game_mode"],
                         }, manifest=manifest)
 
-    def shutdown(*_):
-        sys.exit(0)
-
-    signal.signal(signal.SIGINT, shutdown)
-    signal.signal(signal.SIGTERM, shutdown)
+    # Only ask the event loop to stop. An exception raised here would surface at
+    # whatever line the loop is running, and cutting asyncio or websockets off
+    # half way through closing a connection leaves tasks that never finish.
+    signal.signal(signal.SIGINT, lambda *_: server.request_stop())
+    signal.signal(signal.SIGTERM, lambda *_: server.request_stop())
     try:
         asyncio.run(server.run())
     finally:
         cmd_queue.put(("shutdown",))
         sim.join(timeout=2)
         if sim.is_alive():
-            sim.terminate()
+            sim.kill()
             sim.join(timeout=2)
+        # Commands the sim never read must not keep this process waiting at exit.
+        cmd_queue.cancel_join_thread()
 
 
 if __name__ == "__main__":
