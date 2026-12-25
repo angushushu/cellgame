@@ -11,7 +11,7 @@ from importlib.abc import Loader, MetaPathFinder
 from importlib.machinery import ModuleSpec
 from pathlib import Path
 
-__version__ = "0.3.0"
+__version__ = "0.3.1"
 
 _source_root = Path(__file__).resolve().parent.parent
 if (_source_root / "pyproject.toml").is_file() and (_source_root / "species" / "composer.py").is_file():

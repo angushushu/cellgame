@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "celltide"
-version = "0.3.0"
+version = "0.3.1"
 description = "A multiplayer cellular automata game with local programmable species"
 readme = "README.md"
 license = "GPL-3.0-or-later"
