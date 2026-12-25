@@ -152,7 +152,7 @@ HTTP 使用本机 `POST /decide`（路径可自行配置）；stdio 每行一份
 {"tick":3,"actions":[[4,4,4,4,3,0,0]]}
 ```
 
-tick 必须与请求相同且为整数；actions 必须是列表，最多等于本次自有细胞数；HTTP 和 stdio 使用同一校验器。客户端将合法动作转换为网络提议。超时或异常时客户端显示错误，本轮返回空动作。模型进程可自行使用 PyTorch、AIF、搜索或其他运算，接口不限制算法。示例 `python -m celltide.examples.local_agent_service`，详细接入说明见 `automaton_zh.md`。这些响应不赋予模型改世界能量参数的权限。
+tick 必须与请求相同且为整数；actions 必须是列表，最多等于本次自有细胞数；HTTP 和 stdio 使用同一校验器。客户端将合法动作转换为网络提议。超时或异常时客户端显示错误，本轮返回空动作；迟到的响应会被丢弃，在上一次请求结束之前不会发出新的请求，服务恢复后自动继续。模型进程可自行使用 PyTorch、AIF、搜索或其他运算，接口不限制算法。示例 `python -m celltide.examples.local_agent_service`，详细接入说明见 `automaton_zh.md`。这些响应不赋予模型改世界能量参数的权限。
 
 ## 7. 服务端世界接口
 

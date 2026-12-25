@@ -49,6 +49,8 @@ class FakeSession:
         return self
     async def __aexit__(self, *args):
         pass
+    async def ping(self):
+        pass
     async def send(self, message):
         self.sent.append(decode_msg(message))
     def __aiter__(self):
@@ -105,8 +107,8 @@ def main():
     state = ClientState()
     session = FakeSession(state)
     client = GameClient(state, None)
-    with patch("client.net.connect", return_value=session), patch("client.net.asyncio.get_running_loop", return_value=object()):
-        finish(client.connect_and_run("ws://localhost:8765", "玩家"))
+    with patch("client.net.connect", return_value=session):
+        asyncio.run(client.connect_and_run("ws://localhost:8765", "玩家"))
     assert session.observed == (True, False), "connecting must clear while connected"
     print("PROFILE TEST PASSED")
 

@@ -15,6 +15,10 @@ from celltide.species.runtime import to_intentions, world_size
 from .rule_worker import serve_rule
 
 
+class ServiceUnreachable(ConnectionError):
+    """Nothing answers at the address of the local service."""
+
+
 class RuleExecutor:
     def __init__(self, timeout=2.0):
         self.timeout = timeout
@@ -121,7 +125,10 @@ class RuleExecutor:
             return result
         except TimeoutError:
             self.timed_out = True
-            self.last_error = "控制器响应超时，本 tick 无动作"
+            self.last_error = "本地服务没有响应（超时）" if self.service_url else "控制器响应超时，本 tick 无动作"
+            return np.empty((0,), dtype=INTENTION_DTYPE)
+        except ServiceUnreachable as exc:
+            self.last_error = f"本地服务没有响应，请检查它是否已启动（{exc}）"
             return np.empty((0,), dtype=INTENTION_DTYPE)
         except Exception as e:  # noqa: BLE001 - reported to the console
             self.last_error = f"规则出错: {e}"
