@@ -1,6 +1,11 @@
 <div align="center">
 
-# 🧬 Cell Tide
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/logo-dark.svg">
+  <img src="images/logo-light.svg" alt="Cell Tide" width="100">
+</picture>
+
+# Cell Tide
 
 **Build a species. Shape its behavior. See what emerges.**
 
@@ -17,11 +22,13 @@ A multiplayer cellular world where programmable organisms live, explore, and int
 
 ---
 
+![Four species share one world](images/world.webp)
+
 ## 🌱 What is Cell Tide?
 
 Cell Tide is an experimental multiplayer simulation about building life from simple parts. Create a species, choose how its cells act, and let it share a changing world with other players. Cells can gather food, move, reproduce, connect, cooperate, or compete. Connected cells can form larger organisms; local strategies can coordinate them at different scales.
 
-The **server owns the world** and validates every proposed action. Player rules run locally, so you can experiment with visual behavior modules, Python code, or an external agent without uploading your source code to the server.
+The **server owns the world** and validates every proposed action. Player rules run locally, so you can experiment with behavior flowcharts, Python code, or an external agent without uploading your source code to the server.
 
 > **Project status:** Cell Tide is an alpha prototype. The simulation is two-dimensional; the apparent depth, breathing, and particles are visual effects. Some interfaces and mechanics remain experimental.
 
@@ -29,7 +36,8 @@ The **server owns the world** and validates every proposed action. Player rules 
 
 | | What you can do |
 | :--- | :--- |
-| 🧩 **Compose a species** | Combine and reorder behavior modules, preview a strategy, or edit its generated Python code. |
+| 🧩 **Compose a species** | Draw a behavior flowchart from blocks and arrows, preview it, or edit its generated Python code. |
+| 🎯 **Take command** | Lasso cells and give real-time orders by key, or write your own order macros. |
 | 🦠 **Grow an organism** | Connect cells, share energy, move together, and experiment with different body shapes. |
 | 🕸️ **Control multiple scales** | Write rules for individual cells, connected entities, or a local unity view of your organisms. |
 | 🌍 **Host a world** | Choose a world preset, adjust its parameters, or write custom server-side rules in Python. |
@@ -75,7 +83,9 @@ On macOS or Linux, use `venv/bin/python` instead. For an installed local package
 
 ## 🧩 Create a species
 
-Start with the player console’s behavior composer: choose a template, toggle modules, change their order and thresholds, and preview the result. The advanced panel lets you edit the generated code or supply your own rules.
+Start with the **流程图** (flowchart) tab of the species lab: choose an archetype, open its flowchart, drag condition and action blocks, connect the arrows, and preview the result. The **编程 IDE** (code) tab lets you edit the generated code or supply your own rules.
+
+![The flowchart editor](images/flowchart.webp)
 
 A minimal single-cell rule can look like this:
 
@@ -105,11 +115,15 @@ Unity is currently a **client-side view**, not a persistent server-side group id
 
 ### Bring your own model
 
-The advanced panel can connect to a local HTTP adapter such as `http://127.0.0.1:9000/decide`. The adapter receives observations and returns actions for the same tick. [`examples/local_agent_service.py`](../examples/local_agent_service.py) provides a working starting point: replace its hand-written policy with your own inference code. A general chat API needs an adapter to translate observations and actions.
+The **编程 IDE** tab can connect to a local HTTP adapter such as `http://127.0.0.1:9000/decide`. The adapter receives observations and returns actions for the same tick. [`examples/local_agent_service.py`](../examples/local_agent_service.py) provides a working starting point: replace its hand-written policy with your own inference code. A general chat API needs an adapter to translate observations and actions. An answer has to arrive within the tick, so a slow model misses its turn; the cells then do nothing for that tick.
+
+Three trained species are included, using only NumPy, each with its own service and training script: [reinforcement learning](../examples/rl_species/README_zh.md), [active inference](../examples/active_inference/README_zh.md) and [deep active inference](../examples/deep_active_inference/README_zh.md). They can also run without a service, for example with `--rules examples/deep_active_inference/rules.py`.
 
 For an independent process, use the headless client’s `--agent` option and exchange one JSON line per tick over standard input and output. See [`species/stdio_example.py`](../species/stdio_example.py) and [the core standard](../docs/CORE_STANDARD_zh.md).
 
 ## 🌍 World rules
+
+![The world observatory](images/observatory.webp)
 
 Hosts can select a preset in `server.properties` or start the server with command-line options. For example:
 
@@ -163,7 +177,7 @@ Read [Core Standard](../docs/CORE_STANDARD_zh.md) for integration details and [C
 | [`client/`](../client/) | Player console, local rules, and agent adapters |
 | [`shared/`](../shared/) | Protocol, data models, contracts, and shared logic |
 | [`species/`](../species/) | Built-in species and programmable rule examples |
-| [`examples/`](../examples/) | Headless protocol and local HTTP agent examples |
+| [`examples/`](../examples/) | Headless protocol, local HTTP agent and learned species examples |
 | [`tests/`](../tests/) | Simulation, protocol, interface, and integration checks |
 | [`docs/`](../docs/) | Detailed guides and interface specifications |
 
@@ -196,7 +210,8 @@ Most detailed guides are currently in Chinese.
 - [Core interface standard](../docs/CORE_STANDARD_zh.md) and [review](../docs/CORE_REVIEW_zh.md)
 - [World rules and hooks](../docs/world_rules_zh.md)
 - [Cell, entity, and unity interfaces](../docs/MULTISCALE.md)
-- [Species programming](../docs/automaton_zh.md)
+- [Species flowcharts](../docs/SPECIES_FLOW_zh.md) and [species programming](../docs/automaton_zh.md)
+- [Real-time command](../docs/COMMAND_zh.md) and [gameplay settings](../docs/GAMEPLAY_zh.md)
 - [World manifest and perception](../docs/WORLD_MANIFEST_zh.md)
 - [Publishing notes](../docs/publishing_zh.md)
 

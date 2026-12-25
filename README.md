@@ -1,6 +1,11 @@
 <div align="center">
 
-# 🧬 Cell Tide
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
+  <img src="docs/images/logo-light.svg" alt="Cell Tide" width="100">
+</picture>
+
+# Cell Tide
 
 **Build a species. Shape its behavior. See what emerges.**
 
@@ -15,20 +20,69 @@ English · [简体中文](README_zh.md)
 
 </div>
 
----
+![Four species share one world: deserts, forest and snow on a floating continent](docs/images/world.webp)
 
-## Explore
+**Every creature here runs on a program, and you write it.** Draw a flowchart, write a few lines of Python, or plug in a neural network. Your cells then eat, breed, join into bodies and fight for land with everyone else's, live, in one shared world.
 
-Create a species and watch it live alongside others in a shared world. Cells can forage, reproduce, connect, cooperate, and compete. Draw behaviors as drag-and-drop flowcharts, write Python rules, or connect a local agent. The server validates actions and applies the world’s rules.
+<img src="docs/images/play.webp" alt="A species spreading through a forest until it meets its rivals" width="100%">
 
-- 🧩 **Build:** draw a behavior flowchart from blocks and arrows, or write your own strategies.
-- 🦠 **Grow:** connect cells into organisms and coordinate them across scales.
-- 🌍 **Experiment:** choose a world preset, perception mode, or custom rules.
-- 🔌 **Extend:** build agents and interfaces with the Python API and protocol.
+<sub>About twenty seconds of a real match: the pink species fills a forest and runs into its rivals.</sub>
+
+## What you can do
+
+### Design a species without code
+
+Pick one of seven archetypes and change it: drag blocks, connect arrows, press apply. Your cells follow the new plan from their next decision.
+
+![The flowchart editor: conditions and actions joined by arrows](docs/images/flowchart.webp)
+
+### Take command in real time
+
+Lasso cells with the right mouse button and give orders by key, as in a strategy game: move, attack, forage, expand, hold, retreat. Everything you leave alone keeps running its program. You can write your own orders too.
+
+![The species lab: selected cells ordered to attack](docs/images/command.webp)
+
+### Write it in Python
+
+```python
+def decide_cell(cell):
+    if cell.food_here > 0:
+        return cell.eat()
+    empty = cell.empty_neighbors()
+    if empty and cell.energy >= 13:
+        return cell.reproduce(empty[0])
+    return cell.wait()
+```
+
+Rules can control one cell, a connected body or all your bodies together. They run on your computer and are never uploaded; the server only receives the actions and checks each one.
+
+### Let an AI play
+
+Connect any model through a small local HTTP service, or start from the three that come with the game. They need only NumPy, and every creature keeps its own memory or beliefs.
+
+| Species | How it decides | Cells won against the first one* |
+| :--- | :--- | :--- |
+| [Reinforcement learning](examples/rl_species/README_zh.md) | A small policy network trained by playing | — |
+| [Active inference](examples/active_inference/README_zh.md) | Beliefs about its habitat and a counted world model | 24% ± 3 |
+| [Deep active inference](examples/deep_active_inference/README_zh.md) | Two small networks: one for beliefs, one for expected free energy | 58% ± 4 |
+
+<sub>* Average share of the two species' cells over 48 offline games in the default world. Can yours do better?</sub>
+
+With a server running, this puts the strongest of them in the game:
+
+```powershell
+.\venv\Scripts\python.exe -m client.main --rules examples\deep_active_inference\rules.py --open-browser
+```
+
+### Host a world
+
+Forests, deserts, snow, lava, seasons, and wild rabbits, deer and wolves that live their own lives. Choose the map size, speed, how far players can see and what the scoreboard ranks, or write the world's rules in Python. The observatory shows it all live.
+
+![The world observatory: the whole map, scoreboard and world settings](docs/images/observatory.webp)
 
 ## Download and play
 
-Cell Tide is free and open source. Download the [game as a zip](https://github.com/angushushu/celltide/archive/refs/heads/main.zip) and unpack it (or clone this repository; versioned builds, with desktop and Android clients, are on the [releases page](https://github.com/angushushu/celltide/releases)). You need Python **3.10+**; the first start installs the rest.
+Cell Tide is free and open source. Download the [game as a zip](https://github.com/angushushu/celltide/archive/refs/heads/main.zip) and unpack it (or clone this repository). You need Python **3.10+**; the first start installs the rest.
 
 - **Windows:** double-click `Start-Game.bat`.
 - **macOS / Linux:** run `./start-game.sh` in a terminal.
@@ -60,13 +114,15 @@ On macOS/Linux, use `venv/bin/python`. See the [full overview](docs/overview_en.
 
 </details>
 
+The interface is in Chinese for now. There are also a [desktop client](desktop/README.md) and an [Android client](android/README.md) that connect to a server; there are no ready-made downloads yet, so you build them yourself.
+
 ## Documentation
 
 | Explore | Guide |
 | :--- | :--- |
-| Species and local agents | [Species flowcharts](docs/SPECIES_FLOW_zh.md) · [Programming guide](docs/automaton_zh.md) · [HTTP agent example](examples/local_agent_service.py) |
+| Species and local agents | [Species flowcharts](docs/SPECIES_FLOW_zh.md) · [Programming guide](docs/automaton_zh.md) · [HTTP agent example](examples/local_agent_service.py) · [Learned species](examples/deep_active_inference/README_zh.md) |
 | Cell, Entity and Unity | [Multiscale interfaces](docs/MULTISCALE.md) |
-| Hosting and gameplay | [Map size, speed, spawning, scoreboard, chat and connected forms](docs/GAMEPLAY_zh.md) · [Real-time command: lasso, flowchart macros and game modes](docs/COMMAND_zh.md) · [Interface](docs/UI_zh.md) · [Speed](docs/PERFORMANCE_zh.md) |
+| Hosting and gameplay | [Map size, speed, spawning, scoreboard, chat and connected forms](docs/GAMEPLAY_zh.md) · [Real-time command: lasso, flowchart macros and game modes](docs/COMMAND_zh.md) · [Speed](docs/PERFORMANCE_zh.md) |
 | Worlds and perception | [World rules](docs/world_rules_zh.md) · [Perception](docs/WORLD_MANIFEST_zh.md) · [Blocks](docs/BLOCKS_zh.md) · [Wildlife and 2.5D view](docs/WILDLIFE_zh.md) · [UI design](docs/UI_zh.md) |
 | Integrations | [Core standard](docs/CORE_STANDARD_zh.md) · [Core review](docs/CORE_REVIEW_zh.md) |
 | More | [Full overview](docs/overview_en.md) · [Examples](examples/) · [Tests](tests/) |

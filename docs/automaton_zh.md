@@ -62,7 +62,7 @@ def decide_cell(cell):
 
 状态是 0 至 2,147,483,647 的整数。设置状态也占用该时刻的一个动作；移动会保留状态，繁殖出的新细胞从 0 开始。状态由服务器存储，并可被邻近细胞与世界观察者读取；不要把秘密信息存入状态。
 
-高级玩家仍可以编写批量 `decide(cells, neighborhood, env, constraints, tick)`，或者从进阶模式连接本地 HTTP 模型服务。每次收到的是同一物种的整批观察；只允许局部作用，但游戏不强制验证本地程序内部是否只使用单个细胞的邻域。预览采用默认世界规则，服务器自定义的世界可能不同。
+高级玩家仍可以编写批量 `decide(cells, neighborhood, env, constraints, tick)`，或者在“编程 IDE”标签里连接本地 HTTP 模型服务（现成的例子：[强化学习](../examples/rl_species/README_zh.md)、[主动推理](../examples/active_inference/README_zh.md)和[深度主动推理](../examples/deep_active_inference/README_zh.md)物种）。每次收到的是同一物种的整批观察；只允许局部作用，但游戏不强制验证本地程序内部是否只使用单个细胞的邻域。预览采用默认世界规则，服务器自定义的世界可能不同。
 
 如果同一份文件同时定义了 `decide` 和 `decide_cell`，游戏会优先使用高级批量函数 `decide`。想使用单细胞接口时，请删除或重命名旧的 `decide` 函数。
 
