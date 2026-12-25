@@ -55,12 +55,22 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError("本地服务不允许重定向")
 
 
+def local_opener():
+    """Plain HTTP without proxies. urllib's build_opener would also prepare HTTPS and load every
+    certificate, which can take a second when SSL_CERT_FILE is set (conda sets it)."""
+    opener = urllib.request.OpenerDirector()
+    for handler in (urllib.request.HTTPHandler(), urllib.request.HTTPDefaultErrorHandler(),
+                    urllib.request.HTTPErrorProcessor(), NoRedirect()):
+        opener.add_handler(handler)
+    return opener
+
+
 def call_service(url, batch, timeout):
     payload = controller_message(batch)
     data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
     request = urllib.request.Request(validate_service_url(url), data=data,
                                      headers={"Content-Type": "application/json"}, method="POST")
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    opener = local_opener()
     try:
         with opener.open(request, timeout=timeout) as response:
             raw = response.read(4 * 1024 * 1024 + 1)
