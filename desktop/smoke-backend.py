@@ -25,7 +25,13 @@ with TemporaryDirectory() as folder:
             if not match:
                 raise RuntimeError(f'Backend did not start:\n{text}')
             client = build_opener(ProxyHandler({}))
-            for route in ('', 'guide', 'api/state', 'api/species?name=beginner'):
+            with client.open(match[0], timeout=5) as response:
+                page = response.read().decode('utf-8')
+            # Everything the page loads has to be in the bundle too.
+            files = re.findall(r'<(?:script|link)[^>]*?(?:src|href)="/([^"]+)"', page)
+            if len(files) < 10:
+                raise RuntimeError(f'Only {len(files)} scripts and styles found on the page')
+            for route in ('', 'guide', 'api/state', 'api/species?name=beginner', *files):
                 with client.open(match[0] + route, timeout=5) as response:
                     if response.status != 200 or not response.read():
                         raise RuntimeError(f'Invalid response for {route}')

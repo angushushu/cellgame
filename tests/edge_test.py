@@ -16,6 +16,9 @@ import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
+from shared.output import print_any_text
+
+print_any_text()
 PY = sys.executable
 WS, HTTP = 18820, 18120
 
