@@ -9,13 +9,13 @@ import numpy as np
 import os
 import multiprocessing as mp
 import copy
-from cellgame.server.perception import gather_observation
-from cellgame.shared.observation import expand_observation
+from celltide.server.perception import gather_observation
+from celltide.shared.observation import expand_observation
 
-from cellgame.server.kernel import resolve_tick
-from cellgame.shared.models import INTENTION_DTYPE
-from cellgame.server.world import WorldState
-from cellgame.server.world_rules import WorldRuleEngine, apply_world_params, run_tick_event
+from celltide.server.kernel import resolve_tick
+from celltide.shared.models import INTENTION_DTYPE
+from celltide.server.world import WorldState
+from celltide.server.world_rules import WorldRuleEngine, apply_world_params, run_tick_event
 from .executor import to_intentions
 from .rule_loader import load_rule
 

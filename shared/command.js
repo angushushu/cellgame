@@ -1,4 +1,4 @@
-/* CellGame real-time command, for the species lab's map.
+/* Cell Tide real-time command, for the species lab's map.
  *
  * Hold the right button and draw around your own cells to select them: the
  * outline can be any shape. Shift adds to the selection, Alt removes from it,
@@ -17,7 +17,7 @@
 (function (root) {
   'use strict';
   const DRAG_PX = 6;
-  const UNIT_KEY = 'cellgame.selectUnit';
+  const UNIT_KEY = 'celltide.selectUnit';
   const AUTO_NOTE = '这个服务器是自动模式：生物只听物种程序，不能实时指挥。';
 
   /* Ray casting; poly is [[x, y], …] in world tile coordinates. */

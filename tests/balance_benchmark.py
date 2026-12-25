@@ -34,19 +34,19 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from cellgame.client.executor import to_intentions
-from cellgame.client.rule_loader import load_rule
-from cellgame.server.kernel import resolve_tick
-from cellgame.server.main import manifest_for, world_parameters_for, world_rules_path
-from cellgame.server.perception import gather_observation
-from cellgame.server.settings import SERVER_OPTIONS, resolve_server_settings
-from cellgame.server.sim_process import create_world
-from cellgame.server.world_rules import apply_world_params, run_tick_event
-from cellgame.shared.manifest import is_legacy
-from cellgame.shared.observation import expand_observation, intentions_to_v2, to_legacy_batch
-from cellgame.shared.properties import parse_properties
-from cellgame.species import simple as sdk
-from cellgame.species.flow_design import design_source, presets
+from celltide.client.executor import to_intentions
+from celltide.client.rule_loader import load_rule
+from celltide.server.kernel import resolve_tick
+from celltide.server.main import manifest_for, world_parameters_for, world_rules_path
+from celltide.server.perception import gather_observation
+from celltide.server.settings import SERVER_OPTIONS, resolve_server_settings
+from celltide.server.sim_process import create_world
+from celltide.server.world_rules import apply_world_params, run_tick_event
+from celltide.shared.manifest import is_legacy
+from celltide.shared.observation import expand_observation, intentions_to_v2, to_legacy_batch
+from celltide.shared.properties import parse_properties
+from celltide.species import simple as sdk
+from celltide.species.flow_design import design_source, presets
 
 LAB_PRESETS = tuple(presets())
 EPOCH = 10

@@ -15,8 +15,8 @@ function startBackend() {
   const cwd = app.isPackaged ? app.getPath('userData') : root;
   if (app.isPackaged) mkdirSync(cwd, { recursive: true });
   const python = app.isPackaged
-    ? path.join(process.resourcesPath, 'backend', windows ? 'cellgame-client.exe' : 'cellgame-client')
-    : process.env.CELLGAME_PYTHON || (existsSync(venv) ? venv : windows ? 'python' : 'python3');
+    ? path.join(process.resourcesPath, 'backend', windows ? 'celltide-client.exe' : 'celltide-client')
+    : process.env.CELLTIDE_PYTHON || (existsSync(venv) ? venv : windows ? 'python' : 'python3');
   const args = ['--config', path.join(cwd, 'client.properties'), '--http-port', '0'];
   if (!app.isPackaged) args.unshift('-u', '-m', 'client.main');
   const child = spawn(python, args, {
@@ -61,7 +61,7 @@ function startBackend() {
 
 function fail(error) {
   if (quitting) return;
-  dialog.showErrorBox('CellGame 客户端错误', error.message);
+  dialog.showErrorBox('Cell Tide 客户端错误', error.message);
   app.quit();
 }
 
@@ -72,7 +72,7 @@ async function openGame() {
   const guide = new URL('/guide', url).href;
   const icon = nativeImage.createFromPath(path.join(__dirname, 'build', 'icon.png'));
   if (process.platform === 'darwin' && !app.isPackaged) app.dock.setIcon(icon);
-  const win = new BrowserWindow({ width: 1360, height: 900, show: false, title: 'CellGame', icon, webPreferences: preferences });
+  const win = new BrowserWindow({ width: 1360, height: 900, show: false, title: 'Cell Tide', icon, webPreferences: preferences });
   const restrict = contents => {
     const guard = (event, target) => {
       if (URL.parse(event.url ?? target)?.origin !== origin) event.preventDefault();

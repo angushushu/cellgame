@@ -11,7 +11,7 @@
 服务器界面的“进阶：编写世界规则”可编辑和下载 Python 文件。把文件放在服务器可访问的位置，填写其路径并生成启动方式。文件由服务端运行，只应使用可信代码。也可直接运行：
 
 ```bash
-python -m cellgame server --world-rules my_world.py
+python -m celltide server --world-rules my_world.py
 ```
 
 也可以写在 `server.properties` 里（双击 Start-Server.bat 时使用；路径相对于设置文件所在的目录）：

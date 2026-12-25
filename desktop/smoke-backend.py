@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 import time
 from urllib.request import ProxyHandler, build_opener
 
-base = Path(__file__).resolve().parent / '.packaging' / 'dist' / 'cellgame-client'
-exe = base / ('cellgame-client.exe' if os.name == 'nt' else 'cellgame-client')
+base = Path(__file__).resolve().parent / '.packaging' / 'dist' / 'celltide-client'
+exe = base / ('celltide-client.exe' if os.name == 'nt' else 'celltide-client')
 with TemporaryDirectory() as folder:
     log = Path(folder) / 'backend.log'
     with log.open('wb') as output:

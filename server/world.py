@@ -6,7 +6,7 @@ kills a whole player on disconnect, and packs per-player sense batches.
 """
 import numpy as np
 
-from cellgame.shared.models import (
+from celltide.shared.models import (
     ACTION_COST,
     ARMOR_TYPE,
     ARMOR_DEFENSE_BONUS,
@@ -20,14 +20,14 @@ from cellgame.shared.models import (
     Action,
     WorldArrays,
 )
-from cellgame.shared.combat import defense as combat_defense
-from cellgame.shared.manifest import DEFAULT_RULES, compile_rules, default_manifest, manifest_hash
-from cellgame.shared.observation import (
+from celltide.shared.combat import defense as combat_defense
+from celltide.shared.manifest import DEFAULT_RULES, compile_rules, default_manifest, manifest_hash
+from celltide.shared.observation import (
     BOUNDARY, DIED_ATTACK, DIED_SELF, DIED_STARVED, EVENT_BORN, EVENT_DIED, EVENT_DTYPE,
     EVENT_RESULT, INTERIOR,
 )
-from cellgame.shared.tick_utils import compute_delta, expand_neighborhood
-from cellgame.shared.world_parameters import DEFAULTS, action_cost
+from celltide.shared.tick_utils import compute_delta, expand_neighborhood
+from celltide.shared.world_parameters import DEFAULTS, action_cost
 from .organisms import Organisms, bonded_components
 from .terrain import generate_blocks, generate_terrain
 from .spawning import SpawnRules, choose_center
@@ -199,7 +199,7 @@ class WorldState:
         an unknown action or a param outside int32 are dropped; order is kept.
         Raises ValueError for data that is not an (n, 5) integer table.
         """
-        from cellgame.shared.protocol import integer_rows
+        from celltide.shared.protocol import integer_rows
         table = integer_rows(rows, 5, self.w * self.h)
         if table.size == 0:
             return np.empty((0,), dtype=INTENTION_DTYPE)

@@ -1,4 +1,4 @@
-/* CellGame macro library, for the species lab's "指挥宏" tab.
+/* Cell Tide macro library, for the species lab's "指挥宏" tab.
  *
  * Lists the built-in macros and your own. A macro is edited as a flowchart
  * (/flow-editor.js) or as Python (the code dialog here): a built-in one is
@@ -11,7 +11,7 @@
  */
 (function (root) {
   'use strict';
-  const STORE = 'cellgame.macros';
+  const STORE = 'celltide.macros';
   const RESERVED = 'S';
   const KEYS = '123456789ABCDEFGHIJKLMNOPQRTUVWXYZ0';
   /* A new macro starts as a small example: attack what you can beat, otherwise march. */

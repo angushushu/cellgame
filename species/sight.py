@@ -11,7 +11,7 @@ from typing import Any, NamedTuple
 
 import numpy as np
 
-from cellgame.shared import observation as obs_format
+from celltide.shared import observation as obs_format
 
 # Tile layers of an observation behind some Percept fields.
 LAYERS = {"material": "materials", "biome": "biomes", "block": "blocks", "animal": "fauna"}

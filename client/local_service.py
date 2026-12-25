@@ -3,8 +3,8 @@ import json
 import urllib.request
 from urllib.parse import urlsplit
 
-from cellgame.shared.observation import observation_to_json
-from cellgame.shared.contract import CONTRACT_VERSION
+from celltide.shared.observation import observation_to_json
+from celltide.shared.contract import CONTRACT_VERSION
 
 from .executor import to_intentions, world_size
 

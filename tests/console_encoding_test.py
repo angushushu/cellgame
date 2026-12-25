@@ -13,7 +13,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from cellgame.shared.output import print_any_text
+from celltide.shared.output import print_any_text
 
 LEGACY_ENV = {**{key: value for key, value in os.environ.items() if key != "PYTHONUTF8"},
               "PYTHONIOENCODING": "cp1252"}
@@ -50,11 +50,11 @@ def test_client() -> None:
 
 
 def test_package_command() -> None:
-    code, out, err = run("cellgame", "server", "--help")
+    code, out, err = run("celltide", "server", "--help")
     assert code == 0 and "围棋" in out, err
-    code, out, err = run("cellgame", "contract")
+    code, out, err = run("celltide", "contract")
     assert code == 0 and json.loads(out)["contract_version"], err
-    code, _, err = run("cellgame", "服务器")                      # the command's own message
+    code, _, err = run("celltide", "服务器")                      # the command's own message
     assert code == 1 and "Unknown command: 服务器" in err, err
 
 

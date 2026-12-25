@@ -7,7 +7,7 @@
  * off screen and copied into the view's canvas, so overlays keep working.
  * Purely visual: the world stays a 2D grid.
  *
- * localStorage 'cellgame.renderer' = 'canvas' turns it off, 'gl' forces it.
+ * localStorage 'celltide.renderer' = 'canvas' turns it off, 'gl' forces it.
  */
 (function (root) {
   'use strict';
@@ -83,7 +83,7 @@
     return distance;
   }
 
-  function preference() { try { return root.localStorage && root.localStorage.getItem('cellgame.renderer'); } catch (_) { return null; } }
+  function preference() { try { return root.localStorage && root.localStorage.getItem('celltide.renderer'); } catch (_) { return null; } }
   /* The renderer of a view: made on first use, null when this browser cannot. */
   P.renderer3d = function () {
     if (this.gl3 !== undefined) return this.gl3;

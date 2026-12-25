@@ -10,8 +10,8 @@ import time
 
 import numpy as np
 
-from cellgame.shared.models import INTENTION_DTYPE
-from cellgame.species.runtime import to_intentions, world_size
+from celltide.shared.models import INTENTION_DTYPE
+from celltide.species.runtime import to_intentions, world_size
 from .rule_worker import serve_rule
 
 

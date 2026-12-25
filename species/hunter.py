@@ -5,8 +5,8 @@ energy. After a kill the attacker gains half the victim's energy.
 """
 import numpy as np
 
-from cellgame.shared.models import Action
-from cellgame.species.grazer import _neighbors
+from celltide.shared.models import Action
+from celltide.species.grazer import _neighbors
 
 
 def decide(cells, neighborhood, env, constraints, tick):

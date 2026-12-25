@@ -16,12 +16,12 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING
 
-from cellgame.client.executor import RuleExecutor
-from cellgame.client.net import ClientState, GameClient
-from cellgame.species.flow_design import design_source, presets
+from celltide.client.executor import RuleExecutor
+from celltide.client.net import ClientState, GameClient
+from celltide.species.flow_design import design_source, presets
 
 if TYPE_CHECKING:
-    from cellgame.server.net import GameServer
+    from celltide.server.net import GameServer
 
 NATIVE_PRESET = "hunter"
 NATIVE_NAME = "原住民（捕食者）"

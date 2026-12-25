@@ -4,10 +4,10 @@ These are decision helpers, not authoritative server-side Unity membership.
 A Unity here contains all of the current player's observed bonded components.
 """
 import numpy as np
-from cellgame.shared.observation import EVENT_RESULT
-from cellgame.shared.protocol import integer_rows
-from cellgame.species.sight import AROUND, Sight
-from cellgame.species.simple import RESULT_NAMES, ROLE_NAMES, Cell, prune_memory, use_world_run
+from celltide.shared.observation import EVENT_RESULT
+from celltide.shared.protocol import integer_rows
+from celltide.species.sight import AROUND, Sight
+from celltide.species.simple import RESULT_NAMES, ROLE_NAMES, Cell, prune_memory, use_world_run
 
 
 class Unit:

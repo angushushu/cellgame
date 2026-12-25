@@ -9,16 +9,16 @@ import urllib.request
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(ROOT))
+sys.path.insert(0, ROOT)
 
-from cellgame.client.macros import BUILTIN_MACROS, builtin_macros, validate_macro, vocabulary
-from cellgame.client.orders import OrderBook, command_route
-from cellgame.server.kernel import resolve_tick
-from cellgame.server.perception import gather_observation
-from cellgame.server.world import WorldState
-from cellgame.shared.manifest import build_manifest
-from cellgame.shared.models import INTENTION_DTYPE, Action
-from cellgame.shared.observation import expand_observation, to_legacy_batch
+from celltide.client.macros import BUILTIN_MACROS, builtin_macros, validate_macro, vocabulary
+from celltide.client.orders import OrderBook, command_route
+from celltide.server.kernel import resolve_tick
+from celltide.server.perception import gather_observation
+from celltide.server.world import WorldState
+from celltide.shared.manifest import build_manifest
+from celltide.shared.models import INTENTION_DTYPE, Action
+from celltide.shared.observation import expand_observation, to_legacy_batch
 
 WS_PORT, SERVER_HTTP, CLIENT_HTTP = 19665, 19666, 19667
 MACROS = {m["id"]: m for m in builtin_macros()}
@@ -198,7 +198,7 @@ def test_game_modes():
     assert command_route("/api/select", {"all": True}, book)["command"]["selection"]["count"] == 1
     book.set_mode("creative")   # unknown (or missing, from an older server): mixed
     assert book.mode == "mixed" and not book.paused
-    from cellgame.server.settings import resolve_server_settings
+    from celltide.server.settings import resolve_server_settings
     from types import SimpleNamespace
     assert resolve_server_settings(SimpleNamespace(), {"game-mode": "auto"}, ROOT)["game_mode"] == "auto"
     assert resolve_server_settings(SimpleNamespace(), {}, ROOT)["game_mode"] == "mixed"

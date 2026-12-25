@@ -7,19 +7,19 @@ import time
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(ROOT))
+sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "tests"))
 
 from macro_flow_test import EMPTY, GUERRILLA, busy_world, cells_of, expect_error, random_macro
 
-from cellgame.client.macro_code import MAX_CODE, check_code, flow_source, load_code, run_code, uses_target
-from cellgame.client.macro_worker import MacroRunner, decide
-from cellgame.client.macros import Context, builtin_macros, evaluate, validate_macro
-from cellgame.client.orders import OrderBook, command_route
-from cellgame.server.perception import gather_observation
-from cellgame.server.world import WorldState
-from cellgame.shared.manifest import build_manifest
-from cellgame.shared.observation import expand_observation, to_legacy_batch
+from celltide.client.macro_code import MAX_CODE, check_code, flow_source, load_code, run_code, uses_target
+from celltide.client.macro_worker import MacroRunner, decide
+from celltide.client.macros import Context, builtin_macros, evaluate, validate_macro
+from celltide.client.orders import OrderBook, command_route
+from celltide.server.perception import gather_observation
+from celltide.server.world import WorldState
+from celltide.shared.manifest import build_manifest
+from celltide.shared.observation import expand_observation, to_legacy_batch
 
 CHASE = """
 def macro(cell, m):

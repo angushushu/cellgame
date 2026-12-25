@@ -3,10 +3,10 @@ import sys
 from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cellgame.server.world import WorldState
-from cellgame.server.perception import gather_observation
-from cellgame.shared.manifest import build_manifest
-from cellgame.shared.observation import observation_to_world, remember
+from celltide.server.world import WorldState
+from celltide.server.perception import gather_observation
+from celltide.shared.manifest import build_manifest
+from celltide.shared.observation import observation_to_world, remember
 
 a=WorldState(256,256,seed=42); b=WorldState(256,256,seed=42)
 assert np.array_equal(a.arrays.env_biome,b.arrays.env_biome)

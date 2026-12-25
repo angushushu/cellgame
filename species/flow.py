@@ -23,10 +23,10 @@ from typing import Any, Callable
 
 import numpy as np
 
-from cellgame.shared.models import Action
-from cellgame.species.composer import formation_birth, formation_bud
-from cellgame.species.sight import AROUND
-from cellgame.species.units import make_entities
+from celltide.shared.models import Action
+from celltide.species.composer import formation_birth, formation_bud
+from celltide.species.sight import AROUND
+from celltide.species.units import make_entities
 
 SETTINGS_DEFAULT = {"formation": "free", "formation_shape": [], "budding": True,
                     "bond_newborn": False, "group_move": False, "collective": False}

@@ -13,16 +13,16 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from cellgame.server.organisms import DIRECTIONS, Organisms, bonded_components  # noqa: E402
-from cellgame.server.perception import gather_observation  # noqa: E402
-from cellgame.server.wildlife import box_sum  # noqa: E402
-from cellgame.server.world import WorldState  # noqa: E402
-from cellgame.server.world_rules import WorldRuleEngine, WorldView, view_for  # noqa: E402
-from cellgame.shared.arbiter import _det_hash  # noqa: E402
-from cellgame.shared.manifest import build_manifest  # noqa: E402
-from cellgame.shared.observation import expand_observation, intentions_to_v2, to_legacy_batch  # noqa: E402
-from cellgame.species.runtime import to_intentions  # noqa: E402
-from cellgame.species.units import make_entities  # noqa: E402
+from celltide.server.organisms import DIRECTIONS, Organisms, bonded_components  # noqa: E402
+from celltide.server.perception import gather_observation  # noqa: E402
+from celltide.server.wildlife import box_sum  # noqa: E402
+from celltide.server.world import WorldState  # noqa: E402
+from celltide.server.world_rules import WorldRuleEngine, WorldView, view_for  # noqa: E402
+from celltide.shared.arbiter import _det_hash  # noqa: E402
+from celltide.shared.manifest import build_manifest  # noqa: E402
+from celltide.shared.observation import expand_observation, intentions_to_v2, to_legacy_batch  # noqa: E402
+from celltide.species.runtime import to_intentions  # noqa: E402
+from celltide.species.units import make_entities  # noqa: E402
 
 MASK = 0xFFFFFFFFFFFFFFFF
 

@@ -1,7 +1,7 @@
 # 世界清单（World Manifest）与观察格式 v2 — 规格草案
 
 状态：草案 v0.2。**M1 已实现**（见 §13），其余部分仍是设计。
-适用版本：CellGame 0.2 起。0.1.x 的行为作为 `legacy` 世界完整保留。
+适用版本：Cell Tide 0.2 起。0.1.x 的行为作为 `legacy` 世界完整保留。
 
 已实现接口与兼容约定以 [核心接口标准 1.0.0-rc.1](CORE_STANDARD_zh.md) 为准。本文件保留未来设计，不代表所有清单字段已经可用。
 
@@ -449,7 +449,7 @@ def perceive(view, player_id, cells):
 ## 10. 研究模式
 
 ```python
-from cellgame.lab import World
+from celltide.lab import World
 
 env = World(preset="deep-dive", seed=42)
 obs = env.reset(players=["a", "b"])
@@ -505,7 +505,7 @@ env.export_metrics("run.parquet")
 **启动方式：**
 
 ```bash
-python -m cellgame server --perception radius --sense-radius 2
+python -m celltide server --perception radius --sense-radius 2
 ```
 
 也可以在世界规则文件中声明 `MANIFEST = {"perception": {"model": "radius", "radius": 2}}`。命令行选项会覆盖文件中的设置。

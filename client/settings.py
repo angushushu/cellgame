@@ -4,9 +4,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from cellgame.shared.properties import Option, resolve
+from celltide.shared.properties import Option, resolve
 
-TITLE = "CellGame 客户端设置（client.properties）"
+TITLE = "Cell Tide 客户端设置（client.properties）"
 
 CLIENT_OPTIONS = (
     Option("server", "server", "str", "ws://localhost:8765",

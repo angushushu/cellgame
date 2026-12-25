@@ -2,9 +2,9 @@
 import copy
 import inspect
 
-from cellgame.shared.models import Action
+from celltide.shared.models import Action
 import numpy as np
-from cellgame.species.units import make_entities
+from celltide.species.units import make_entities
 
 BEHAVIORS = ("eat", "reproduce", "attack", "defend", "move")
 DEFAULT = {
@@ -164,9 +164,9 @@ def build_source(config):
     }
     lines = ["# 由行为组合生成；修改参数或下面的决策逻辑后，点击‘启用代码’。",
              "# 所有动作的结果和代价仍由服务器裁决。",
-             "import numpy as np", "from cellgame.shared.models import Action",
-             "from cellgame.species.units import make_entities",
-             "from cellgame.species.composer import formation_birth, formation_bud", ""]
+             "import numpy as np", "from celltide.shared.models import Action",
+             "from celltide.species.units import make_entities",
+             "from celltide.species.composer import formation_birth, formation_bud", ""]
     for key, label in labels.items():
         lines.append(f"{key.upper()} = {config[key]!r}  # {label}")
     lines.append(f"BEHAVIOR_ORDER = {tuple(config['order'])!r}  # 按顺序尝试")

@@ -26,7 +26,7 @@ import ast
 import hashlib
 from typing import Any, Callable
 
-from cellgame.species.simple import Cell
+from celltide.species.simple import Cell
 from .macros import (ACTIONS, CONDITIONS, DECISIONS, Context, Decision, _act, _holds, _Look,
                      reachable, steps_to_flow)
 
@@ -127,7 +127,7 @@ def code_id(source: str) -> str:
 
 def load_code(source: str) -> Callable:
     """Run the source and return its macro function (in the worker process)."""
-    namespace: dict = {"__name__": "cellgame_macro"}
+    namespace: dict = {"__name__": "celltide_macro"}
     exec(compile(check_code(source), "<宏代码>", "exec"), namespace)   # noqa: S102 - player's own code
     entry = namespace.get(ENTRY)
     if not callable(entry):

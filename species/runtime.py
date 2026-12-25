@@ -9,11 +9,11 @@ otherwise. A batch ``decide`` receives it only if it declares an
 import inspect
 import numpy as np
 
-from cellgame.shared.models import INTENTION_DTYPE, MAX_ACTION
-from cellgame.shared.observation import tile_keys
-from cellgame.shared.protocol import integer_rows
+from celltide.shared.models import INTENTION_DTYPE, MAX_ACTION
+from celltide.shared.observation import tile_keys
+from celltide.shared.protocol import integer_rows
 
-from cellgame.species.simple import run_cells
+from celltide.species.simple import run_cells
 
 
 def _accepts_observation(fn):
@@ -36,7 +36,7 @@ def _select_rule(namespace):
     for name, scale in (("decide_entity", "entity"), ("decide_unity", "unity")):
         unit_rule = namespace.get(name)
         if callable(unit_rule):
-            from cellgame.species.units import run_units
+            from celltide.species.units import run_units
             return lambda c, n, e, k, t, o, rule=unit_rule, scale=scale: run_units(rule, scale, c, n, e, k, t, o)
     raise ValueError("规则必须定义 decide_cell、decide_entity、decide_unity 或 decide 函数")
 

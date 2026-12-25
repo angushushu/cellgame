@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "CellGame transport v2 / 1.0.0-rc.1",
+  "title": "Cell Tide transport v2 / 1.0.0-rc.1",
   "type": "object",
   "required": [
     "type",

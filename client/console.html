@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CellGame · 物种实验室</title>
+<title>Cell Tide · 物种实验室</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-1 -1 12 12' shape-rendering='crispEdges'%3E%3Crect x='-1' y='-1' width='12' height='12' fill='%23000'/%3E%3Cpath fill='%23fff' d='M3 0h4v1H3zM1 1h2v1H1zM7 1h2v1H7zM1 2h1v1H1zM8 2h1v1H8zM0 3h1v4H0zM9 3h1v4H9zM1 7h1v1H1zM8 7h1v1H8zM1 8h2v1H1zM7 8h2v1H7zM3 9h4v1H3zM5 4h2v2H5zM3 6h1v1H3z'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="/ui.css">
 <script src="/theme.js"></script>
@@ -73,7 +73,7 @@
 </head>
 <body>
 <header class="topbar">
-  <a class="brand" href="/"><svg class="brand-mark" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M3 0h4v1H3zM1 1h2v1H1zM7 1h2v1H7zM1 2h1v1H1zM8 2h1v1H8zM0 3h1v4H0zM9 3h1v4H9zM1 7h1v1H1zM8 7h1v1H8zM1 8h2v1H1zM7 8h2v1H7zM3 9h4v1H3zM5 4h2v2H5zM3 6h1v1H3z"/></svg><span class="brand-name">CELLGAME</span><span class="brand-page">物种实验室<span id="appVersion" class="brand-version"></span></span></a>
+  <a class="brand" href="/"><svg class="brand-mark" viewBox="0 0 10 10" shape-rendering="crispEdges" aria-hidden="true"><path fill="currentColor" d="M3 0h4v1H3zM1 1h2v1H1zM7 1h2v1H7zM1 2h1v1H1zM8 2h1v1H8zM0 3h1v4H0zM9 3h1v4H9zM1 7h1v1H1zM8 7h1v1H8zM1 8h2v1H1zM7 8h2v1H7zM3 9h4v1H3zM5 4h2v2H5zM3 6h1v1H3z"/></svg><span class="brand-name">CELL TIDE</span><span class="brand-page">物种实验室<span id="appVersion" class="brand-version"></span></span></a>
   <div class="topbar-right">
     <span id="worldBadge" class="status hide-sm" title="世界 · 你的细胞能感知多远 · 谁能控制细胞" hidden></span>
     <span id="conn" class="status" role="status"><i class="dot"></i><span id="connText">检查连接</span></span>
@@ -133,7 +133,7 @@
         <p id="serviceStatus" class="message" role="status"></p>
         <pre>POST {version, tick, cells, neighborhood, env, constraints, observation?}
 → {"tick": 3, "actions": [[x, y, tx, ty, action, 0, param]]}
-示例服务：python -m cellgame.examples.local_agent_service</pre>
+示例服务：python -m celltide.examples.local_agent_service</pre>
       </div></details>
       <p class="message" id="advancedMessage" aria-live="polite"></p>
     </div>
@@ -247,9 +247,9 @@ async function previewCode(){setMessage('advancedMessage','正在预览代码…
 async function preview(body,messageId='actionMessage'){try{const r=await api('/api/preview',body);if(!r.ok)throw new Error(r.error);$('previewCells').closest('details').open=true;$('previewCells').textContent=r.final_cells;$('previewBirths').textContent=r.births;$('previewDeaths').textContent=r.deaths;$('previewOut').textContent='经过 '+r.ticks+' 个时刻 · 最高 '+Math.max(...r.population)+' 个细胞 · 进食 '+r.eats+' 次';$('previewHint').textContent='本地模拟使用默认世界规则，实际世界可能不同。';drawChart(r.population);setMessage(messageId,'预览完成。')}catch(e){setMessage(messageId,'预览失败：'+e.message,true)}}
 function drawChart(values){const c=$('chart'),ctx=c.getContext('2d');ctx.clearRect(0,0,c.width,c.height);if(!values.length)return;const max=Math.max(1,...values);ctx.beginPath();values.forEach((v,i)=>{const x=i/(values.length-1||1)*c.width,y=c.height-8-v/max*(c.height-20);i?ctx.lineTo(x,y):ctx.moveTo(x,y)});ctx.strokeStyle=getComputedStyle(document.body).color;ctx.lineWidth=2;ctx.lineJoin='round';ctx.stroke()}
 const DESIGN_TABS={manual:['tabManual','behaviorPanel'],code:['tabCode','codePanel'],macro:['tabMacro','macroPanel']};
-function showDesignTab(name,focus){if(!DESIGN_TABS[name])name='manual';for(const [key,[tab,panel]] of Object.entries(DESIGN_TABS)){const on=key===name;$(panel).hidden=!on;$(tab).setAttribute('aria-selected',String(on));$(tab).tabIndex=on?0:-1}if(focus)$(DESIGN_TABS[name][0]).focus();try{localStorage.setItem('cellgame.designTab',name)}catch(_){}}
+function showDesignTab(name,focus){if(!DESIGN_TABS[name])name='manual';for(const [key,[tab,panel]] of Object.entries(DESIGN_TABS)){const on=key===name;$(panel).hidden=!on;$(tab).setAttribute('aria-selected',String(on));$(tab).tabIndex=on?0:-1}if(focus)$(DESIGN_TABS[name][0]).focus();try{localStorage.setItem('celltide.designTab',name)}catch(_){}}
 function designTabKey(event){if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;event.preventDefault();const names=Object.keys(DESIGN_TABS),current=Math.max(0,names.findIndex(n=>!$(DESIGN_TABS[n][1]).hidden));showDesignTab(names[(current+(event.key==='ArrowRight'?1:names.length-1))%names.length],true)}
-try{const saved=localStorage.getItem('cellgame.designTab');if(saved&&saved!=='manual')showDesignTab(saved)}catch(_){}
+try{const saved=localStorage.getItem('celltide.designTab');if(saved&&saved!=='manual')showDesignTab(saved)}catch(_){}
 $('mapExpand').addEventListener('click', event => {
   const button = event.currentTarget;
   const expanded = button.getAttribute('aria-pressed') !== 'true';

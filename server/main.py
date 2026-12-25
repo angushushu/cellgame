@@ -19,17 +19,17 @@ from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cellgame.server.net import GameServer
-from cellgame.server.settings import (GAME_MODES, NATIVE_CHOICES, NATIVE_WORLDS, PRESETS, SCOREBOARD_CHOICES,
+from celltide.server.net import GameServer
+from celltide.server.settings import (GAME_MODES, NATIVE_CHOICES, NATIVE_WORLDS, PRESETS, SCOREBOARD_CHOICES,
                                       SERVER_OPTIONS, SPAWN_MODES, SPEEDS, TITLE, check_scoreboard_title, resolve_scoreboard,
                                       resolve_server_settings)
-from cellgame.server.leaderboard import objective_title
-from cellgame.server.sim_process import sim_loop
-from cellgame.server.world_rules import WorldRuleEngine
-from cellgame.shared.manifest import ManifestError, PERCEPTION_MODELS, METRICS, build_manifest
-from cellgame.shared.output import print_any_text
-from cellgame.shared.properties import PropertiesError, load_properties
-from cellgame.shared.world_parameters import DEFAULTS, BOUNDS
+from celltide.server.leaderboard import objective_title
+from celltide.server.sim_process import sim_loop
+from celltide.server.world_rules import WorldRuleEngine
+from celltide.shared.manifest import ManifestError, PERCEPTION_MODELS, METRICS, build_manifest
+from celltide.shared.output import print_any_text
+from celltide.shared.properties import PropertiesError, load_properties
+from celltide.shared.world_parameters import DEFAULTS, BOUNDS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PRESET_FILES = {
@@ -98,7 +98,7 @@ def manifest_for(settings):
 
 def build_parser():
     """Every option defaults to None so that unset options can come from --config."""
-    ap = argparse.ArgumentParser(description="CellGame server")
+    ap = argparse.ArgumentParser(description="Cell Tide server")
     ap.add_argument("--config", help="server.properties file (created with defaults if missing)")
     ap.add_argument("--check-config", action="store_true",
                     help="validate the settings, print the resulting world and exit")

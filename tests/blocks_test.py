@@ -3,14 +3,14 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
-from cellgame.server.world import WorldState
-from cellgame.server.kernel import resolve_tick
-from cellgame.server.perception import gather_observation
-from cellgame.shared.models import Action, INTENTION_DTYPE, WorldArrays
-from cellgame.shared.manifest import build_manifest
-from cellgame.shared.observation import expand_observation, observation_to_world, to_legacy_batch
-from cellgame.shared.protocol import encode_msg, decode_msg
-from cellgame.species.units import make_entities
+from celltide.server.world import WorldState
+from celltide.server.kernel import resolve_tick
+from celltide.server.perception import gather_observation
+from celltide.shared.models import Action, INTENTION_DTYPE, WorldArrays
+from celltide.shared.manifest import build_manifest
+from celltide.shared.observation import expand_observation, observation_to_world, to_legacy_batch
+from celltide.shared.protocol import encode_msg, decode_msg
+from celltide.species.units import make_entities
 
 
 def action(x,y,tx,ty,kind=Action.MOVE):

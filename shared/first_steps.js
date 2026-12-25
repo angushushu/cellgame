@@ -13,7 +13,7 @@
  */
 (function (root) {
   'use strict';
-  const KEY = 'cellgame.firstSteps';
+  const KEY = 'celltide.firstSteps';
   const touch = () => !!root.matchMedia && root.matchMedia('(pointer: coarse)').matches;
   const small = () => !!root.matchMedia && root.matchMedia('(max-width: 1060px)').matches;   // one column: the map comes first (console.html)
   const STEPS = [

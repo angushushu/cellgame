@@ -3,12 +3,12 @@ import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import numpy as np
-from cellgame.server.world import WorldState
-from cellgame.server.kernel import resolve_tick
-from cellgame.server.world_rules import apply_world_params
-from cellgame.shared.models import Action, INTENTION_DTYPE
-from cellgame.shared.manifest import build_manifest
-from cellgame.shared.observation import EVENT_RESULT, R_OK, R_CONTESTED, R_INTERRUPTED, R_NO_ENERGY
+from celltide.server.world import WorldState
+from celltide.server.kernel import resolve_tick
+from celltide.server.world_rules import apply_world_params
+from celltide.shared.models import Action, INTENTION_DTYPE
+from celltide.shared.manifest import build_manifest
+from celltide.shared.observation import EVENT_RESULT, R_OK, R_CONTESTED, R_INTERRUPTED, R_NO_ENERGY
 
 def make_world():
     w = WorldState(16,16,1)

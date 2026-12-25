@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🧬 CellGame
+# 🧬 Cell Tide
 
 **Build a species. Shape its behavior. See what emerges.**
 
@@ -28,7 +28,7 @@ Create a species and watch it live alongside others in a shared world. Cells can
 
 ## Download and play
 
-CellGame is free and open source. Download the [game as a zip](https://github.com/angushushu/cellgame/archive/refs/heads/main.zip) and unpack it (or clone this repository; versioned builds go to the [releases page](https://github.com/angushushu/cellgame/releases)). You need Python **3.10+**; the first start installs the rest.
+Cell Tide is free and open source. Download the [game as a zip](https://github.com/angushushu/celltide/archive/refs/heads/main.zip) and unpack it (or clone this repository; versioned builds, with desktop and Android clients, are on the [releases page](https://github.com/angushushu/celltide/releases)). You need Python **3.10+**; the first start installs the rest.
 
 - **Windows:** double-click `Start-Game.bat`.
 - **macOS / Linux:** run `./start-game.sh` in a terminal.
@@ -66,7 +66,7 @@ Most detailed guides are currently in Chinese.
 
 ## Contributing and license
 
-Bug reports, species, worlds and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). CellGame is free software under the [GNU General Public License v3.0 or later](LICENSE): you may use, study, share and modify it, and versions you distribute must stay open under the same license.
+Bug reports, species, worlds and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Cell Tide is free software under the [GNU General Public License v3.0 or later](LICENSE): you may use, study, share and modify it, and versions you distribute must stay open under the same license.
 
 > **Alpha:** The world is a 2D simulation; the maps draw it as a lit 3D landscape (the 2.5D view, WebGL 2) or as a flat 2D map. Unity is currently a local coordination view, not a persistent server-side group. The prototype has no authentication or encrypted transport; use trusted networks and run only trusted Python rules.
 

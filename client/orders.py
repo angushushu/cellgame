@@ -24,9 +24,9 @@ from typing import Any
 
 import numpy as np
 
-from cellgame.shared.models import INTENTION_DTYPE, Action
-from cellgame.species.runtime import to_intentions, world_size
-from cellgame.species.units import _per_cell_views
+from celltide.shared.models import INTENTION_DTYPE, Action
+from celltide.species.runtime import to_intentions, world_size
+from celltide.species.units import _per_cell_views
 from .macro_code import code_id, flow_source, make_cell
 from .macro_worker import MacroRunner
 from .macros import Context, evaluate, steps_to_flow, validate_macro

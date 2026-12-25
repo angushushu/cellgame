@@ -1,10 +1,10 @@
-"""Build the downloadable CellGame-<version>.zip that players unpack and run.
+"""Build the downloadable CellTide-<version>.zip that players unpack and run.
 
 The zip holds the game's source tree as git knows it (tracked files plus new,
 not-ignored ones), under one top folder, with launchers that work on a fresh
 machine: Start-Game.bat on Windows, start-game.sh on macOS and Linux.
 
-    python tools/make_release.py [--out DIR]
+    python tools/make_release.py [--out DIR] [--version 0.3.0-beta.1]
 
 Prints the path of the zip it wrote.
 """
@@ -29,10 +29,10 @@ REGULAR = 0o100644 << 16
 
 
 def version() -> str:
-    text = (ROOT / "cellgame" / "__init__.py").read_text(encoding="utf-8")
+    text = (ROOT / "celltide" / "__init__.py").read_text(encoding="utf-8")
     found = re.search(r'__version__ = "([^"]+)"', text)
     if not found:
-        raise SystemExit("cellgame/__init__.py has no __version__")
+        raise SystemExit("celltide/__init__.py has no __version__")
     return found.group(1)
 
 
@@ -62,8 +62,8 @@ def content(name: str) -> bytes:
     return data
 
 
-def build(out: Path) -> Path:
-    tag = f"CellGame-{version()}"
+def build(out: Path, label: str | None = None) -> Path:
+    tag = f"CellTide-{label or version()}"
     out.mkdir(parents=True, exist_ok=True)
     target = out / f"{tag}.zip"
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
@@ -78,7 +78,9 @@ def build(out: Path) -> Path:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--out", type=Path, default=ROOT / "dist-release", help="folder for the zip")
-    print(build(parser.parse_args().out))
+    parser.add_argument("--version", help="version in the names, for a test version of the game")
+    args = parser.parse_args()
+    print(build(args.out, args.version))
 
 
 if __name__ == "__main__":

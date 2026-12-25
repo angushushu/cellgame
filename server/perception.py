@@ -22,8 +22,8 @@ from typing import Any
 
 import numpy as np
 
-from cellgame.shared.manifest import base_radius, manifest_hash, window_offsets
-from cellgame.shared.observation import (
+from celltide.shared.manifest import base_radius, manifest_hash, window_offsets
+from celltide.shared.observation import (
     CELL_DTYPE, EMPTY, HIDDEN, HIDDEN_VALUE, INTERIOR, MINE, OTHER, ROLE_NONE, TILE_DTYPE,
 )
 

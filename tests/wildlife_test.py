@@ -5,16 +5,16 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cellgame.server import wildlife
-from cellgame.server.kernel import resolve_tick
-from cellgame.server.terrain import FOREST, LAVA, MEADOW, TUNDRA
-from cellgame.server.wildlife import (DEER, MEAT, RABBIT, WOLF, POPULATION_CAP, box_sum, immigrate,
+from celltide.server import wildlife
+from celltide.server.kernel import resolve_tick
+from celltide.server.terrain import FOREST, LAVA, MEADOW, TUNDRA
+from celltide.server.wildlife import (DEER, MEAT, RABBIT, WOLF, POPULATION_CAP, box_sum, immigrate,
                                       population, seed_wildlife, step_wildlife)
-from cellgame.server.world import WorldState
-from cellgame.server.world_rules import apply_world_params
-from cellgame.shared.manifest import build_manifest
-from cellgame.shared.models import ARMOR_TYPE, INTENTION_DTYPE, Action, WorldArrays
-from cellgame.shared.observation import DIED_ATTACK, EVENT_DIED, EVENT_RESULT, R_OK
+from celltide.server.world import WorldState
+from celltide.server.world_rules import apply_world_params
+from celltide.shared.manifest import build_manifest
+from celltide.shared.models import ARMOR_TYPE, INTENTION_DTYPE, Action, WorldArrays
+from celltide.shared.observation import DIED_ATTACK, EVENT_DIED, EVENT_RESULT, R_OK
 
 
 def small_world(w=16, h=16):
@@ -201,17 +201,17 @@ def test_migrants_return_and_presets_choose_wildlife():
         apply_world_params(world, {"wildlife": bad})
     apply_world_params(world, {"wildlife": 10 ** 9})
     assert immigrate(WorldArrays(4, 4), np.random.default_rng(0), 5) == 0
-    from cellgame.server.default_world_rules import on_epoch as default
-    from cellgame.server.worlds import go
+    from celltide.server.default_world_rules import on_epoch as default
+    from celltide.server.worlds import go
     assert default({"mean_temp": 20.0}, 0)["wildlife"] > 0
     assert go.on_epoch({"mean_temp": 20.0}, 0)["wildlife"] == 0 and go.GENERATE_WILDLIFE is False
     assert "animals" in world.summary()
 
 
 def test_fauna_travels_in_observations_deltas_and_replays():
-    from cellgame.server.perception import gather_observation
-    from cellgame.shared.contract import describe_contract
-    from cellgame.shared.observation import observation_to_json, validate_observation
+    from celltide.server.perception import gather_observation
+    from celltide.shared.contract import describe_contract
+    from celltide.shared.observation import observation_to_json, validate_observation
     manifest = build_manifest({"world": {"width": 16, "height": 16}, "perception": {"model": "radius", "radius": 2}})
     world = small_world()
     world.configure(manifest)
@@ -238,7 +238,7 @@ def test_box_sum_counts_a_square_neighbourhood():
 
 
 def test_a_full_world_keeps_every_kind_alive():
-    from cellgame.server.default_world_rules import on_epoch
+    from celltide.server.default_world_rules import on_epoch
     world = WorldState(128, 128, 42)
     world.seed_blocks(42)
     world.seed_wildlife(42)

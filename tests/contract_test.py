@@ -9,13 +9,13 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from cellgame.api import *
-from cellgame.shared.protocol import integer_rows
-from cellgame.server.perception import gather_observation
-from cellgame.shared.observation import to_legacy_batch
-from cellgame.species.units import make_entities
-from cellgame.client.rule_loader import load_rule
-from cellgame.client.local_service import response_actions
+from celltide.api import *
+from celltide.shared.protocol import integer_rows
+from celltide.server.perception import gather_observation
+from celltide.shared.observation import to_legacy_batch
+from celltide.species.units import make_entities
+from celltide.client.rule_loader import load_rule
+from celltide.client.local_service import response_actions
 
 
 def rejects(fn, *args, **kwargs):
@@ -66,8 +66,8 @@ def main():
     assert json.loads((ROOT/'shared/schemas/transport-v2.schema.json').read_text(encoding='utf8')) == protocol_schema()
     # The executable embedding example must stay valid as the public facade evolves.
     standard = (ROOT/'docs/CORE_STANDARD_zh.md').read_text(encoding='utf8')
-    example = standard.split('```python\nfrom cellgame.api import (',1)[1].split('```',1)[0]
-    exec('from cellgame.api import ('+example, {})
+    example = standard.split('```python\nfrom celltide.api import (',1)[1].split('```',1)[0]
+    exec('from celltide.api import ('+example, {})
 
     world = WorldState(16,16,seed=5)
     manifest = build_manifest({'world':{'width':16,'height':16},'perception':{'model':'radius','radius':1}})
@@ -122,7 +122,7 @@ def main():
     assert center.role == 'interior' and center.material_here is None
     assert not center.sense(0,0).env_visible
     subprocess.run([sys.executable,'-c',
-        "import sys; import cellgame.api; assert not any(n.startswith('cellgame.client') for n in sys.modules); assert 'cellgame.server.net' not in sys.modules"],cwd=ROOT,check=True)
+        "import sys; import celltide.api; assert not any(n.startswith('celltide.client') for n in sys.modules); assert 'celltide.server.net' not in sys.modules"],cwd=ROOT,check=True)
     print('CORE CONTRACT TEST PASSED')
 
 

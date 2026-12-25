@@ -10,7 +10,7 @@ sandboxed and has the process owner's normal privileges.
 import threading
 
 import numpy as np
-from cellgame.shared.world_parameters import DEFAULTS, validate_parameters
+from celltide.shared.world_parameters import DEFAULTS, validate_parameters
 from .ecosystem import grow_plants, grow_trees, shift_climate
 from .wildlife import immigrate
 
@@ -25,7 +25,7 @@ class WorldView:
 
     def get_region(self, x, y, w, h, fields=None):
         """Copies of the map layers inside a rectangle; ``fields`` names the ones wanted (default: all)."""
-        from cellgame.shared.models import WORLD_FIELDS, INTERNAL_FIELDS
+        from celltide.shared.models import WORLD_FIELDS, INTERNAL_FIELDS
         if any(type(n) is not int for n in (x, y, w, h)) or w < 0 or h < 0:
             raise ValueError("区域坐标须为整数，宽高不可为负")
         x0, y0 = max(0, min(self.width, x)), max(0, min(self.height, y))

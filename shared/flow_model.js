@@ -1,4 +1,4 @@
-/* CellGame flowchart macros: the graph behind /flow-editor.js.
+/* Cell Tide flowchart macros: the graph behind /flow-editor.js.
  *
  * The editor's model is {nodes: [start, …boxes]}: the start box has id
  * "@start" and one exit "next"; a question box ({if, value?, not?}) has

@@ -7,11 +7,11 @@ from .shared.output import print_any_text
 def main():
     print_any_text()
     if len(sys.argv) < 2 or sys.argv[1] in ("-h", "--help"):
-        print("CellGame: python -m cellgame {server,client,contract} [options]\n"
+        print("Cell Tide: python -m celltide {server,client,contract} [options]\n"
               "  server   Start a world and its web dashboard\n"
               "  client   Start the player console\n"
               "  contract Print the public interface registry (--schema for JSON Schema)\n"
-              "Use python -m cellgame server --help or client --help for options.")
+              "Use python -m celltide server --help or client --help for options.")
         return
     if sys.argv[1] in ("-V", "--version"):
         print(__version__)

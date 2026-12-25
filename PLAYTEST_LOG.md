@@ -180,7 +180,7 @@ hunter's attack margin (currently any strict energy advantage wins).
 ## Core interface candidate — 2026-11-13
 
 - Client breathing and event animations start enabled, with a manual toggle.
-- Added the GUI-independent `cellgame.api` facade, a player runtime in species,
+- Added the GUI-independent `celltide.api` facade, a player runtime in species,
   and an authoritative settlement phase in server.kernel. Existing imports remain compatible.
 - Contract 1.0.0-rc.1 specifies transport/observation, Python player/world hooks,
   local model messages, authority, identity scope, binary layouts and compatibility.

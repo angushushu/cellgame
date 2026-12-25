@@ -9,11 +9,11 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tests"))
 
 from balance_benchmark import play, split_variance
-from cellgame.server.main import manifest_for, preset_defaults, world_parameters_for
-from cellgame.server.settings import SERVER_OPTIONS, TITLE, resolve_server_settings
-from cellgame.server.sim_process import create_world
-from cellgame.shared.properties import parse_properties, render_properties
-from cellgame.shared.world_parameters import DEFAULTS
+from celltide.server.main import manifest_for, preset_defaults, world_parameters_for
+from celltide.server.settings import SERVER_OPTIONS, TITLE, resolve_server_settings
+from celltide.server.sim_process import create_world
+from celltide.shared.properties import parse_properties, render_properties
+from celltide.shared.world_parameters import DEFAULTS
 
 
 def resolved(text: str) -> tuple[int, dict]:

@@ -54,7 +54,7 @@ assert.strictEqual(first.card.hidden, true, 'out of the way of the extinction no
 first.steps.update(playing);
 press(first.card, 1); press(first.card, 1);
 assert.strictEqual(first.card.hidden, true);
-assert.strictEqual(saved['cellgame.firstSteps'], 'done');
+assert.strictEqual(saved['celltide.firstSteps'], 'done');
 
 const again = make();
 again.steps.update(playing);

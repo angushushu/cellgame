@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# CellGame launcher for macOS and Linux (the Windows twin is Start-Game.bat).
+# Cell Tide launcher for macOS and Linux (the Windows twin is Start-Game.bat).
 #
 #   ./start-game.sh           play alone: a local world plus your species lab
 #   ./start-game.sh server    host a world (observatory on http://localhost:8080/)

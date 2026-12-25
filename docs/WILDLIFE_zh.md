@@ -60,7 +60,7 @@
 | Shift + 左键拖动、中键拖动、Shift + 方向键 | 旋转和俯仰 |
 | ⟲ | 看全图，并转回原来的方向 |
 
-**画质自动调整**：连续约 45 帧慢于 30 毫秒就降一档（分辨率、草叶、皮毛、环境光遮蔽、抗锯齿、阴影、辉光），共五档。浏览器没有 WebGL 2、只有软件渲染，或者最低一档仍然很慢时，自动改用原来的 Canvas 2.5D：低多边形的纯色方块，内容相同，只是没有光影和立体动作。想自己选，可以在浏览器控制台里运行 `localStorage.setItem('cellgame.renderer', 'canvas')`（总是用 Canvas）或把 `'canvas'` 换成 `'gl'`（总是用 WebGL），再刷新页面；`localStorage.removeItem('cellgame.renderer')` 恢复自动。
+**画质自动调整**：连续约 45 帧慢于 30 毫秒就降一档（分辨率、草叶、皮毛、环境光遮蔽、抗锯齿、阴影、辉光），共五档。浏览器没有 WebGL 2、只有软件渲染，或者最低一档仍然很慢时，自动改用原来的 Canvas 2.5D：低多边形的纯色方块，内容相同，只是没有光影和立体动作。想自己选，可以在浏览器控制台里运行 `localStorage.setItem('celltide.renderer', 'canvas')`（总是用 Canvas）或把 `'canvas'` 换成 `'gl'`（总是用 WebGL），再刷新页面；`localStorage.removeItem('celltide.renderer')` 恢复自动。
 
 工具栏的“动态”关掉后，画面只在世界变化或你操作时重画，所有动作直接显示结果。
 

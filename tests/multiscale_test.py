@@ -4,11 +4,11 @@ from pathlib import Path
 import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from cellgame.server.world import WorldState
-from cellgame.species.units import Unity, make_entities
-from cellgame.client.rule_loader import load_rule
-from cellgame.client.executor import to_intentions
-from cellgame.shared.models import Action
+from celltide.server.world import WorldState
+from celltide.species.units import Unity, make_entities
+from celltide.client.rule_loader import load_rule
+from celltide.client.executor import to_intentions
+from celltide.shared.models import Action
 
 world = WorldState(8, 8, seed=1)
 a = world.arrays

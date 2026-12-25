@@ -6,7 +6,7 @@
  *   by rounded bridges, so a bonded entity reads as one body.
  * The style is flat and geometric: plain colour fills, no textures or gloss.
  * Colours around the world (background, fog, grid, outlines) follow the page
- * theme, <html data-theme="dark|light">; a 'cellgame:theme' window event
+ * theme, <html data-theme="dark|light">; a 'celltide:theme' window event
  * repaints the map. The world itself stays a 2D grid; shapes are visual only.
  * setMode('2.5d') switches to the isometric view in world_view_25d.js (with
  * world_view_models.js), when those scripts are loaded; it reuses the data,
@@ -109,7 +109,7 @@
       this.boundaryMode = "entity";
       this.mode = '2d';
       canvas.style.touchAction = 'none';
-      if (root.addEventListener) root.addEventListener('cellgame:theme', () => this.refreshTheme());
+      if (root.addEventListener) root.addEventListener('celltide:theme', () => this.refreshTheme());
       if (root.document && root.document.addEventListener) {
         root.document.addEventListener('visibilitychange', () => {
           if (root.document.hidden) this.cancelFrame();
@@ -668,7 +668,7 @@
   }
   /* A button that flips the view between 2D and 2.5D and remembers the choice. */
   function attachViewModeButton(view, button, initial = '2d') {
-    const key = 'cellgame.viewMode';
+    const key = 'celltide.viewMode';
     let stored = null;
     try { stored = root.localStorage && root.localStorage.getItem(key); } catch (_) { stored = null; }
     const sync = () => {

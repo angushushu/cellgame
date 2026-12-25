@@ -65,7 +65,7 @@ def main():
     code, body, ctype = get_asset("/ui.css")
     assert code == 200 and b"[data-theme=light]" in body and ctype.startswith("text/css")
     code, body, ctype = get_asset("/theme.js")
-    assert code == 200 and b"cellgame:theme" in body and "javascript" in ctype
+    assert code == 200 and b"celltide:theme" in body and "javascript" in ctype
     print("DASHBOARD API TEST PASSED")
 
 

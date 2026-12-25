@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cellgame.shared.manifest import (
+from celltide.shared.manifest import (
     ManifestError,
     build_manifest,
     default_manifest,

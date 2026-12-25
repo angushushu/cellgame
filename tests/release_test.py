@@ -50,12 +50,13 @@ def check_runs(path: Path, tag: str, scratch: Path) -> None:
 
 
 def main() -> None:
-    tag = f"CellGame-{make_release.version()}"
+    tag = f"CellTide-{make_release.version()}"
     with tempfile.TemporaryDirectory() as tmp:
         scratch = Path(tmp)
         first = make_release.build(scratch / "a")
         second = make_release.build(scratch / "b")
         assert first.name == f"{tag}.zip"
+        assert make_release.build(scratch / "a", "9.9.9-beta.1").name == "CellTide-9.9.9-beta.1.zip"
         assert first.read_bytes() == second.read_bytes(), "builds are reproducible"
         names = check_contents(first, tag)
         check_runs(first, tag, scratch / "unpacked")

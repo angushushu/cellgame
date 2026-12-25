@@ -16,10 +16,10 @@ from __future__ import annotations
 import copy
 from typing import Any
 
-from cellgame.shared import flowgraph
-from cellgame.shared.flowgraph import Spec, Words
-from cellgame.species.composer import FORMATIONS, PRESETS as COMPOSER_PRESETS, validate_config, validate_shape
-from cellgame.species.flow import SETTINGS_DEFAULT
+from celltide.shared import flowgraph
+from celltide.shared.flowgraph import Spec, Words
+from celltide.species.composer import FORMATIONS, PRESETS as COMPOSER_PRESETS, validate_config, validate_shape
+from celltide.species.flow import SETTINGS_DEFAULT
 
 CONDITIONS = {
     "food_here": Spec("脚下有食物"),
@@ -175,7 +175,7 @@ def design_source(raw: Any) -> str:
 
     lines = ["# 由物种流程图生成。可以直接修改下面的代码，再点“启用代码”；",
              "# 流程图本身不会随代码改变。所有动作的结果和代价仍由服务器裁决。",
-             "from cellgame.species.flow import species_program", "", "SETTINGS = {"]
+             "from celltide.species.flow import species_program", "", "SETTINGS = {"]
     for key, label in SETTING_LABELS.items():
         lines.append(f"    {key!r}: {settings[key]!r},  # {label}")
     lines += ["}", "", "", "def species_flow(cell, b):",

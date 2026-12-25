@@ -3,17 +3,17 @@ import asyncio, sys
 from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cellgame.client.net import ClientState, GameClient
-from cellgame.server.world import WorldState
-from cellgame.server.perception import gather_observation
-from cellgame.server.kernel import resolve_tick
-from cellgame.shared.manifest import build_manifest
-from cellgame.shared.observation import expand_observation, to_legacy_batch
-from cellgame.shared.models import Action
-from cellgame.shared.protocol import encode_msg, decode_msg
-from cellgame.species.runtime import load_rule, to_intentions
-from cellgame.species.composer import DEFAULT, decide_with_config, build_source
-from cellgame.species import grazer
+from celltide.client.net import ClientState, GameClient
+from celltide.server.world import WorldState
+from celltide.server.perception import gather_observation
+from celltide.server.kernel import resolve_tick
+from celltide.shared.manifest import build_manifest
+from celltide.shared.observation import expand_observation, to_legacy_batch
+from celltide.shared.models import Action
+from celltide.shared.protocol import encode_msg, decode_msg
+from celltide.species.runtime import load_rule, to_intentions
+from celltide.species.composer import DEFAULT, decide_with_config, build_source
+from celltide.species import grazer
 
 SOURCE='''def decide_cell(cell):
     p = cell.sense(1, 0)

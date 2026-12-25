@@ -9,9 +9,9 @@ import urllib.request
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from cellgame.client.net import read_leaderboard
-from cellgame.server.leaderboard import Leaderboard
-from cellgame.server.settings import check_scoreboard_title, resolve_scoreboard
+from celltide.client.net import read_leaderboard
+from celltide.server.leaderboard import Leaderboard
+from celltide.server.settings import check_scoreboard_title, resolve_scoreboard
 
 WS_PORT, SERVER_HTTP, CLIENT_HTTP = 19565, 19566, 19567
 

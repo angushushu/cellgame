@@ -212,17 +212,17 @@ const toggled = new WorldView(canvas(), null, {effectsEnabled:false});
 CellWorldView.attachViewModeButton(toggled, button);
 assert.strictEqual(button.textContent, '视角：2D');
 button.listeners.click();
-assert.strictEqual(toggled.mode, '2.5d'); assert.strictEqual(stored['cellgame.viewMode'], '2.5d');
+assert.strictEqual(toggled.mode, '2.5d'); assert.strictEqual(stored['celltide.viewMode'], '2.5d');
 assert.strictEqual(button.attrs['aria-pressed'], 'true');
 const restored = new WorldView(canvas(), null, {effectsEnabled:false});
 CellWorldView.attachViewModeButton(restored, {...button, listeners: {}});
 assert.strictEqual(restored.mode, '2.5d');
 // The page can choose the view a newcomer starts with; a stored choice still wins.
-delete stored['cellgame.viewMode'];
+delete stored['celltide.viewMode'];
 const fresh = new WorldView(canvas(), null, {effectsEnabled:false});
 CellWorldView.attachViewModeButton(fresh, {...button, listeners: {}}, '2.5d');
 assert.strictEqual(fresh.mode, '2.5d');
-stored['cellgame.viewMode'] = '2d';
+stored['celltide.viewMode'] = '2d';
 CellWorldView.attachViewModeButton(fresh, {...button, listeners: {}}, '2.5d');
 assert.strictEqual(fresh.mode, '2d', 'the player\'s own choice beats the default');
 // The camera finds your own cells: the middle one of all, or the nearest to the view.

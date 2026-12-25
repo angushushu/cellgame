@@ -13,7 +13,7 @@ import multiprocessing
 import threading
 from typing import Any
 
-from cellgame.species.units import _per_cell_views
+from celltide.species.units import _per_cell_views
 from .executor import RuleExecutor
 from .macro_code import load_code, make_cell, run_code
 from .macros import Context

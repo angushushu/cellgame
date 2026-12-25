@@ -3,14 +3,14 @@ import sys
 from pathlib import Path
 import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cellgame.server.world import WorldState
-from cellgame.server.world_rules import WorldRuleEngine
-from cellgame.server.sim_process import resolve_tick
-from cellgame.shared.models import Action, INTENTION_DTYPE
-from cellgame.shared.arbiter import arbitrate
-from cellgame.server.perception import gather_observation
-from cellgame.shared.manifest import build_manifest
-from cellgame.shared.observation import observation_to_world
+from celltide.server.world import WorldState
+from celltide.server.world_rules import WorldRuleEngine
+from celltide.server.sim_process import resolve_tick
+from celltide.shared.models import Action, INTENTION_DTYPE
+from celltide.shared.arbiter import arbitrate
+from celltide.server.perception import gather_observation
+from celltide.shared.manifest import build_manifest
+from celltide.shared.observation import observation_to_world
 
 def row(x,y,tx,ty,act,param=0):
     return np.array([(x,y,tx,ty,act,0,param)],dtype=INTENTION_DTYPE)

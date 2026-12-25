@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🧬 CellGame
+# 🧬 Cell Tide
 
 **创造物种，定义行为，观察生命的涌现。**
 
@@ -28,7 +28,7 @@
 
 ## 下载与开始
 
-CellGame 是免费的开源游戏。下载[游戏压缩包](https://github.com/angushushu/cellgame/archive/refs/heads/main.zip)并解压（也可以克隆本仓库；正式版本会放在[发布页](https://github.com/angushushu/cellgame/releases)）。需要 **Python 3.10 或更高版本**，其余依赖第一次启动时自动安装。
+Cell Tide 是免费的开源游戏。下载[游戏压缩包](https://github.com/angushushu/celltide/archive/refs/heads/main.zip)并解压（也可以克隆本仓库；各个版本以及桌面和安卓客户端在[发布页](https://github.com/angushushu/celltide/releases)）。需要 **Python 3.10 或更高版本**，其余依赖第一次启动时自动安装。
 
 - **Windows：**双击 `Start-Game.bat`。
 - **macOS / Linux：**在终端运行 `./start-game.sh`。
@@ -64,7 +64,7 @@ macOS/Linux 使用 `venv/bin/python`。更多配置和启动方式见[完整说�
 
 ## 参与和许可证
 
-欢迎提交问题、分享物种和世界、发起合并请求，见 [CONTRIBUTING.md](CONTRIBUTING.md)。CellGame 是自由软件，以 [GNU 通用公共许可证 第 3 版或更新版本](LICENSE)发布：你可以使用、研究、分享和修改它；分发修改版时须同样以此许可证开源。
+欢迎提交问题、分享物种和世界、发起合并请求，见 [CONTRIBUTING.md](CONTRIBUTING.md)。Cell Tide 是自由软件，以 [GNU 通用公共许可证 第 3 版或更新版本](LICENSE)发布：你可以使用、研究、分享和修改它；分发修改版时须同样以此许可证开源。
 
 > **Alpha 阶段：**世界采用二维模拟，立体效果和 2.5D 视角是视觉呈现。Unity 目前是客户端本地协调视图，不是服务端持久群体。当前版本没有身份验证和传输加密，请在可信网络中使用，并只运行可信的 Python 规则。
 

@@ -28,11 +28,11 @@ import time
 
 import numpy as np
 
-from cellgame.shared.manifest import build_manifest, is_legacy
-from cellgame.shared.contract import MAX_SILENT_TICKS
-from cellgame.shared.models import INTENTION_DTYPE
-from cellgame.shared.protocol import encode_msg
-from cellgame.shared.world_parameters import validate_parameters
+from celltide.shared.manifest import build_manifest, is_legacy
+from celltide.shared.contract import MAX_SILENT_TICKS
+from celltide.shared.models import INTENTION_DTYPE
+from celltide.shared.protocol import encode_msg
+from celltide.shared.world_parameters import validate_parameters
 from .perception import gather_observation
 from .spawning import SpawnRules
 from .world import WorldState

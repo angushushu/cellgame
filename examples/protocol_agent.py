@@ -1,7 +1,7 @@
 """Minimal GUI-free v2 agent, demonstrating the public transport contract.
 
 Start a radius world, then run:
-  python -m cellgame.examples.protocol_agent --server ws://127.0.0.1:8765
+  python -m celltide.examples.protocol_agent --server ws://127.0.0.1:8765
 
 Only eats known food. Replace choose() to implement another policy or frontend.
 It intentionally supports observation v2, not legacy full-map worlds.
@@ -10,7 +10,7 @@ import argparse
 import asyncio
 
 from websockets.asyncio.client import connect
-from cellgame.api import Action, decode_msg, encode_msg, validate_observation
+from celltide.api import Action, decode_msg, encode_msg, validate_observation
 
 
 def choose(observation):

@@ -1,4 +1,4 @@
-﻿CellGame 0.3.0 试玩说明
+﻿Cell Tide 0.3.0 试玩说明
 
 一、准备
 
@@ -52,16 +52,16 @@
 
 在游戏目录运行：
     python -m pip install -r requirements.txt
-    python -m cellgame server
+    python -m celltide server
 另开终端：
-    python -m cellgame client
+    python -m celltide client
 
-也可以先构建安装包（见 docs/publishing_zh.md），安装 dist/cellgame-0.3.0-py3-none-any.whl 后运行 cellgame-server 和 cellgame-client；本版本尚未发布到 PyPI。
+也可以先构建安装包（见 docs/publishing_zh.md），安装 dist/celltide-0.3.0-py3-none-any.whl 后运行 celltide-server 和 celltide-client；本版本尚未发布到 PyPI。
 
 如出现“python not found”，请重新安装或配置 Python 的 PATH。如果网页打不开，请先确认对应的服务端或客户端窗口仍在运行，并检查 8080、8081、8765 端口是否被占用。
 
 六、第三方客户端与内核
 
-Python 集成统一从 cellgame.api 导入，无需打开网页。游戏协议与规则接口见 docs/CORE_STANDARD_zh.md，检查报告见 docs/CORE_REVIEW_zh.md。
-运行 python -m cellgame contract 查看机器可读定义，添加 --schema 查看协议 Schema。
+Python 集成统一从 celltide.api 导入，无需打开网页。游戏协议与规则接口见 docs/CORE_STANDARD_zh.md，检查报告见 docs/CORE_REVIEW_zh.md。
+运行 python -m celltide contract 查看机器可读定义，添加 --schema 查看协议 Schema。
 examples/protocol_agent.py 是直接通过游戏协议连接的无 GUI 示例（需要 radius / blanket 世界）。接口契约为 1.0.0-rc.1；本轮没有发布独立 core 包。

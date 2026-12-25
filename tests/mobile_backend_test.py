@@ -22,9 +22,9 @@ def stage(folder: Path) -> None:
     gradle = (ROOT / "android/app/build.gradle").read_text(encoding="utf-8")
     components = re.search(r"\[([^\]]+)\]\.each \{ component", gradle)[1]
     skip = shutil.ignore_patterns("__pycache__", "*.pyc")
-    shutil.copytree(ROOT / "cellgame", folder / "cellgame", ignore=skip)
+    shutil.copytree(ROOT / "celltide", folder / "celltide", ignore=skip)
     for name in re.findall(r"'(\w+)'", components):
-        shutil.copytree(ROOT / name, folder / "cellgame" / name, ignore=skip)
+        shutil.copytree(ROOT / name, folder / "celltide" / name, ignore=skip)
     shutil.copy(ROOT / "android/app/src/main/python/mobile_backend.py", folder)
 
 
@@ -33,7 +33,7 @@ def main() -> None:
 
     port = mobile_backend.start(TOKEN)
     base, opener = f"http://127.0.0.1:{port}/", build_opener(ProxyHandler({}))
-    cookie = {"Cookie": f"cellgame_session={TOKEN}"}
+    cookie = {"Cookie": f"celltide_session={TOKEN}"}
 
     def get(path, headers=cookie):
         with opener.open(Request(base + path, headers=headers), timeout=10) as reply:
@@ -60,7 +60,7 @@ def main() -> None:
         state = json.loads(get("api/state"))
         assert not state["connected"]
         # A flowchart species runs; code that somebody typed does not.
-        from cellgame.species.flow_design import presets
+        from celltide.species.flow_design import presets
         applied = post("api/compose/apply", {"design": presets()["hunter"]["design"]})
         assert applied["ok"], applied
         for path in ("api/rules", "api/preview", "api/submit", "api/service/apply"):

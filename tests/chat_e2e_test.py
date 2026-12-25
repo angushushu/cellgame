@@ -34,12 +34,12 @@ def wait_for(fn, timeout=20):
 
 def main():
     py = sys.executable
-    server = subprocess.Popen([py,'-m','cellgame','server','--host','127.0.0.1','--port','19165','--http-port','19166','--tick-ms','700'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    server = subprocess.Popen([py,'-m','celltide','server','--host','127.0.0.1','--port','19165','--http-port','19166','--tick-ms','700'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     clients = []
     try:
         wait_for(lambda: api(SERVER,'/api/players').get('world_ready'))
         for port, name in ((19167,'Alpha'),(19168,'Beta')):
-            clients.append(subprocess.Popen([py,'-m','cellgame','client','--server','ws://127.0.0.1:19165','--http-port',str(port),'--name',name],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL))
+            clients.append(subprocess.Popen([py,'-m','celltide','client','--server','ws://127.0.0.1:19165','--http-port',str(port),'--name',name],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL))
         for base in CLIENTS:
             wait_for(lambda: api(base,'/api/state').get('chat_available'))
         assert not api(CLIENTS[0],'/api/chat',{'text':'   '})['ok']

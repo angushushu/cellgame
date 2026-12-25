@@ -7,20 +7,20 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cellgame.client.executor import to_intentions
-from cellgame.client.rule_loader import load_rule
-from cellgame.server.perception import gather_observation
-from cellgame.server.world import WorldState
-from cellgame.server.world_rules import apply_world_params
-from cellgame.shared.arbiter import arbitrate
-from cellgame.shared.manifest import build_manifest
-from cellgame.shared.models import INTENTION_DTYPE, Action
-from cellgame.shared.observation import (
+from celltide.client.executor import to_intentions
+from celltide.client.rule_loader import load_rule
+from celltide.server.perception import gather_observation
+from celltide.server.world import WorldState
+from celltide.server.world_rules import apply_world_params
+from celltide.shared.arbiter import arbitrate
+from celltide.shared.manifest import build_manifest
+from celltide.shared.models import INTENTION_DTYPE, Action
+from celltide.shared.observation import (
     EMPTY, MINE, MINE_BONDED, OTHER, OUTSIDE,
     expand_observation, intentions_to_v2, observation_to_json, observation_to_world, to_legacy_batch,
 )
-from cellgame.shared.protocol import encode_msg
-from cellgame.species.composer import PRESETS, decide_with_config
+from celltide.shared.protocol import encode_msg
+from celltide.species.composer import PRESETS, decide_with_config
 
 RADIUS1 = build_manifest({"perception": {"model": "radius", "radius": 1}})
 RADIUS2 = build_manifest({"perception": {"model": "radius", "radius": 2}})

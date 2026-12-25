@@ -14,9 +14,9 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from cellgame.shared.models import Action
-from cellgame.shared.observation import EMPTY, expand_observation
-from cellgame.shared.protocol import decode_msg, encode_msg
+from celltide.shared.models import Action
+from celltide.shared.observation import EMPTY, expand_observation
+from celltide.shared.protocol import decode_msg, encode_msg
 
 try:
     from websockets.asyncio.client import connect
@@ -149,7 +149,7 @@ def main():
         asyncio.run(old_client_is_rejected())
         asyncio.run(future_client_is_rejected())
         asyncio.run(new_client_plays_with_v2())
-        subprocess.run([sys.executable, "-m", "cellgame.examples.protocol_agent", "--server", URL, "--ticks", "2"], cwd=ROOT, timeout=15, check=True)
+        subprocess.run([sys.executable, "-m", "celltide.examples.protocol_agent", "--server", URL, "--ticks", "2"], cwd=ROOT, timeout=15, check=True)
         stock_client_plays()
         print("PROTOCOL V2 E2E TEST PASSED")
     finally:

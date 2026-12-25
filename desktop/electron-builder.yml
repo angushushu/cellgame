@@ -1,6 +1,6 @@
-appId: io.github.angushushu.cellgame
-productName: CellGame
-artifactName: CellGame-${version}-${os}-${arch}.${ext}
+appId: io.github.angushushu.celltide
+productName: Cell Tide
+artifactName: CellTide-${version}-${os}-${arch}.${ext}
 directories:
   buildResources: build
   output: release
@@ -9,7 +9,7 @@ files:
   - package.json
   - build/icon.png
 extraResources:
-  - from: .packaging/dist/cellgame-client
+  - from: .packaging/dist/celltide-client
     to: backend
   - from: ../LICENSE
     to: LICENSE

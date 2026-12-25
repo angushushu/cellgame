@@ -12,7 +12,7 @@ prediction pays without being rewarded directly (docs/WORLD_MANIFEST_zh.md §8):
 """
 import math
 
-from cellgame.server.default_world_rules import on_epoch as base_on_epoch, after_actions, before_ecology
+from celltide.server.default_world_rules import on_epoch as base_on_epoch, after_actions, before_ecology
 
 MANIFEST = {
     "id": "deep-dive",

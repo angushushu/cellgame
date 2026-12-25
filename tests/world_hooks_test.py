@@ -3,10 +3,10 @@ import sys, tempfile
 from pathlib import Path
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from cellgame.server.world import WorldState
-from cellgame.server.world_rules import WorldRuleEngine
-from cellgame.server.sim_process import resolve_tick
-from cellgame.shared.models import Action, INTENTION_DTYPE
+from celltide.server.world import WorldState
+from celltide.server.world_rules import WorldRuleEngine
+from celltide.server.sim_process import resolve_tick
+from celltide.shared.models import Action, INTENTION_DTYPE
 
 source = """
 def on_epoch(summary, tick): return {}

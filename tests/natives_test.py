@@ -10,9 +10,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from cellgame.server.natives import ARRIVE_TICKS, NATIVE_NAME, NATIVE_PRESET, RETURN_TICKS, Visits, local_url
-from cellgame.shared.profiles import validate_profile
-from cellgame.species.flow_design import design_source, presets
+from celltide.server.natives import ARRIVE_TICKS, NATIVE_NAME, NATIVE_PRESET, RETURN_TICKS, Visits, local_url
+from celltide.shared.profiles import validate_profile
+from celltide.species.flow_design import design_source, presets
 
 WS_PORT, SERVER_HTTP, CLIENT_HTTP = 18997, 18998, 18999
 

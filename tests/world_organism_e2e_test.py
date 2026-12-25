@@ -16,11 +16,11 @@ def wait(fn,timeout=20):
     raise AssertionError('timeout waiting for world and organism')
 def main():
     py=sys.executable
-    server=subprocess.Popen([py,'-m','cellgame','server','--host','127.0.0.1','--port','19365','--http-port','19366','--tick-ms','1000','--move-cost','7','--eat-gain','2'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    server=subprocess.Popen([py,'-m','celltide','server','--host','127.0.0.1','--port','19365','--http-port','19366','--tick-ms','1000','--move-cost','7','--eat-gain','2'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
     client=None
     try:
         wait(lambda:get('http://127.0.0.1:19366/api/players').get('world_ready'))
-        client=subprocess.Popen([py,'-m','cellgame','client','--server','ws://127.0.0.1:19365','--http-port','19367'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        client=subprocess.Popen([py,'-m','celltide','client','--server','ws://127.0.0.1:19365','--http-port','19367'],cwd=ROOT,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         state=wait(lambda:(s if s.get('connected') and s.get('owner_b64') and s.get('player_id') else None) if (s:=get('http://127.0.0.1:19367/api/state')) else None)
         settings=wait(lambda:(s if s.get('constraints',{}).get('move_cost')==7 else None) if (s:=get('http://127.0.0.1:19366/api/players')) else None)
         assert settings['constraints']['eat_gain']==2

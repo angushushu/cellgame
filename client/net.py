@@ -14,17 +14,17 @@ from urllib.parse import urlsplit
 
 import numpy as np
 
-from cellgame.shared.chat import CHAT_HISTORY_LIMIT
-from cellgame.shared.manifest import is_legacy
-from cellgame.shared.models import INTENTION_DTYPE, WorldArrays
-from cellgame.shared.observation import (
+from celltide.shared.chat import CHAT_HISTORY_LIMIT
+from celltide.shared.manifest import is_legacy
+from celltide.shared.models import INTENTION_DTYPE, WorldArrays
+from celltide.shared.observation import (
     expand_observation, intentions_to_v2, observation_to_world, remember, to_legacy_batch,
     visual_events,
 )
-from cellgame.shared.protocol import decode_msg, encode_msg
-from cellgame.shared.contract import PROTOCOL_VERSION, SUPPORTED_PROTOCOLS
-from cellgame.shared.profiles import default_color
-from cellgame.shared.tick_utils import apply_delta
+from celltide.shared.protocol import decode_msg, encode_msg
+from celltide.shared.contract import PROTOCOL_VERSION, SUPPORTED_PROTOCOLS
+from celltide.shared.profiles import default_color
+from celltide.shared.tick_utils import apply_delta
 from .orders import OrderBook
 
 try:
@@ -249,7 +249,7 @@ class GameClient:
         elif mtype == "world_snapshot":
             arrays = {k: v for k, v in payload["arrays"].items()}
             import numpy as np
-            from cellgame.shared.protocol import b64_to_array
+            from celltide.shared.protocol import b64_to_array
             decoded = {k: b64_to_array(v) for k, v in arrays.items()}
             with st.lock:
                 st.visual_events = []

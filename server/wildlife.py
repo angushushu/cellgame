@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from cellgame.shared.models import ARMOR_TYPE, FAUNA_TOUGHNESS
+from celltide.shared.models import ARMOR_TYPE, FAUNA_TOUGHNESS
 from .ecosystem import FROST
 from .terrain import FOREST, LAVA, MEADOW, TUNDRA
 

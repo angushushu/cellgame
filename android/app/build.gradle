@@ -4,15 +4,16 @@ plugins {
 }
 
 android {
-    namespace 'io.github.angushushu.cellgame'
+    namespace 'io.github.angushushu.celltide'
     compileSdk 34
     defaultConfig {
-        applicationId 'io.github.angushushu.cellgame'
+        applicationId 'io.github.angushushu.celltide'
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName '0.1.0'
-        ndk { abiFilters 'arm64-v8a' }
+        versionCode 2
+        versionName findProperty('gameVersion') ?: '0.3.0-dev'
+        // The emulator that tests the app needs -Pabi=x86_64.
+        ndk { abiFilters findProperty('abi') ?: 'arm64-v8a' }
     }
 }
 
@@ -22,20 +23,20 @@ chaquopy {
     }
     defaultConfig {
         version '3.12'
-        buildPython(System.getenv('CELLGAME_BUILD_PYTHON') ?: 'python3.12')
+        buildPython(System.getenv('CELLTIDE_BUILD_PYTHON') ?: 'python3.12')
         pip {
             install 'numpy==1.26.2'
             install 'websockets==15.0.1'
         }
-        extractPackages 'cellgame'
+        extractPackages 'celltide'
     }
 }
 
 def stageGame = tasks.register('stageGame', Sync) {
     into layout.buildDirectory.dir('game-python')
-    from(rootProject.file('../cellgame')) { into 'cellgame' }
+    from(rootProject.file('../celltide')) { into 'celltide' }
     ['client', 'shared', 'species', 'server'].each { component ->
-        from(rootProject.file("../${component}")) { into "cellgame/${component}" }
+        from(rootProject.file("../${component}")) { into "celltide/${component}" }
     }
     exclude '**/__pycache__/**', '**/*.pyc'
 }

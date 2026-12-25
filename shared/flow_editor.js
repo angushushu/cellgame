@@ -1,4 +1,4 @@
-/* CellGame flowchart editor, for command macros (the species lab's "指挥宏")
+/* Cell Tide flowchart editor, for command macros (the species lab's "指挥宏")
  * and for species themselves (its "流程图" tab).
  *
  * Boxes and arrows: a cell enters at 开始, a question box (判断) leaves by

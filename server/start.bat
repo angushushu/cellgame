@@ -1,6 +1,6 @@
 @echo off
 setlocal
-rem Start the CellGame server (Windows).
+rem Start the Cell Tide server (Windows).
 rem Creates the venv on first run and installs dependencies if missing.
 rem Double-click this file, or run it from PowerShell / cmd.
 rem Settings live in server.properties next to this game (created on first run).

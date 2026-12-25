@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
-    <application android:label="CellGame" android:icon="@drawable/cellgame"
+    <application android:label="Cell Tide" android:icon="@drawable/celltide"
         android:usesCleartextTraffic="true" android:allowBackup="false"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true"

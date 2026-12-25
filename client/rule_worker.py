@@ -1,7 +1,7 @@
 """Persistent local Python rule worker. Process isolation is not a sandbox."""
 import multiprocessing
 
-from cellgame.client.rule_loader import load_rule
+from celltide.client.rule_loader import load_rule
 
 PARENT_CHECK_SECONDS = 1.0
 

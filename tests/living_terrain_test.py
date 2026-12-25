@@ -5,13 +5,13 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cellgame.server import ecosystem
-from cellgame.server.ecosystem import grow_plants, grow_trees, growth_factor, neighbour_count
-from cellgame.server.terrain import (DESERT, FOREST, LAVA, MEADOW, SAND, STONE, TUNDRA, WOOD,
+from celltide.server import ecosystem
+from celltide.server.ecosystem import grow_plants, grow_trees, growth_factor, neighbour_count
+from celltide.server.terrain import (DESERT, FOREST, LAVA, MEADOW, SAND, STONE, TUNDRA, WOOD,
                                      generate_terrain)
-from cellgame.server.world import WorldState
-from cellgame.server.world_rules import apply_world_params
-from cellgame.shared.models import WorldArrays
+from celltide.server.world import WorldState
+from celltide.server.world_rules import apply_world_params
+from celltide.shared.models import WorldArrays
 
 
 def flat_world(w=12, h=12, biome=MEADOW, temp=20.0):
@@ -146,8 +146,8 @@ def test_params_are_bounded():
 
 
 def test_presets_choose_their_ecology():
-    from cellgame.server.default_world_rules import on_epoch as default
-    from cellgame.server.worlds import challenging, deep_dive, go, lush
+    from celltide.server.default_world_rules import on_epoch as default
+    from celltide.server.worlds import challenging, deep_dive, go, lush
     summary = {"mean_temp": 20.0}
     assert default(summary, 0)["plant_growth"] > 0 and default(summary, 0)["tree_growth"] > 0
     assert go.on_epoch(summary, 0)["tree_growth"] == 0

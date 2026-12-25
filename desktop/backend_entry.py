@@ -7,6 +7,6 @@ if __name__ == "__main__":
     for stream in (sys.stdout, sys.stderr):
         if stream is not None:
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
-    from cellgame.client.main import main
+    from celltide.client.main import main
 
     main()

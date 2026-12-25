@@ -1,10 +1,10 @@
 """Small per-cell adapter. Each method returns an intention, not an effect."""
 import numpy as np
 
-from cellgame.shared import observation as obs_format
-from cellgame.shared.models import Action
-from cellgame.shared.protocol import integer_rows
-from cellgame.species.sight import AROUND, Neighbor, Percept, Sight  # noqa: F401 (part of the API)
+from celltide.shared import observation as obs_format
+from celltide.shared.models import Action
+from celltide.shared.protocol import integer_rows
+from celltide.species.sight import AROUND, Neighbor, Percept, Sight  # noqa: F401 (part of the API)
 
 # Per-cell memory for worlds that provide stable cell IDs. Lives as long as the
 # local rule process; entries are dropped when their cell is no longer observed.
@@ -204,7 +204,7 @@ class Cell:
 
 def run_cells(rule, cells, neighborhood, env, constraints, tick=None, observation=None):
     actions = []
-    from cellgame.species.units import make_entities
+    from celltide.species.units import make_entities
     for entity in make_entities(cells, neighborhood, env, constraints, tick, observation):
         for cell in entity.cells:
             action = rule(cell)

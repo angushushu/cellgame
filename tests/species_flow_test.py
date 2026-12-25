@@ -8,14 +8,14 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cellgame.client.executor import to_intentions
-from cellgame.server.world import WorldState
-from cellgame.server.world_rules import apply_world_params
-from cellgame.shared.arbiter import arbitrate
-from cellgame.species.composer import BEHAVIORS, FORMATIONS, PRESETS, decide_with_config, validate_config
-from cellgame.species.flow_design import (ACTIONS, CONDITIONS, DEFAULT_DESIGN, as_design, config_to_design,
+from celltide.client.executor import to_intentions
+from celltide.server.world import WorldState
+from celltide.server.world_rules import apply_world_params
+from celltide.shared.arbiter import arbitrate
+from celltide.species.composer import BEHAVIORS, FORMATIONS, PRESETS, decide_with_config, validate_config
+from celltide.species.flow_design import (ACTIONS, CONDITIONS, DEFAULT_DESIGN, as_design, config_to_design,
                                           design_source, presets, validate_design)
-from cellgame.species.runtime import load_rule
+from celltide.species.runtime import load_rule
 
 TICKS = 60
 LINE = [[0, 0], [1, 0], [2, 0], [1, 1]]

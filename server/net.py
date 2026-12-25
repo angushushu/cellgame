@@ -20,15 +20,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
 
-from cellgame import __version__
-from cellgame.shared.chat import CHAT_HISTORY_LIMIT, CHAT_INTERVAL_SECONDS, validate_chat_text
-from cellgame.shared.manifest import build_manifest, is_legacy, manifest_hash
-from cellgame.shared import WEB_ASSETS
-from cellgame.shared.models import WorldArrays
-from cellgame.shared.profiles import default_color, validate_profile
-from cellgame.shared.protocol import array_to_b64, decode_msg, encode_msg, integer_rows
-from cellgame.shared.contract import PROTOCOL_VERSION, CONTRACT_VERSION, MAX_SILENT_TICKS, describe_contract, protocol_schema, negotiate_protocol
-from cellgame.shared.tick_utils import apply_delta
+from celltide import __version__
+from celltide.shared.chat import CHAT_HISTORY_LIMIT, CHAT_INTERVAL_SECONDS, validate_chat_text
+from celltide.shared.manifest import build_manifest, is_legacy, manifest_hash
+from celltide.shared import WEB_ASSETS
+from celltide.shared.models import WorldArrays
+from celltide.shared.profiles import default_color, validate_profile
+from celltide.shared.protocol import array_to_b64, decode_msg, encode_msg, integer_rows
+from celltide.shared.contract import PROTOCOL_VERSION, CONTRACT_VERSION, MAX_SILENT_TICKS, describe_contract, protocol_schema, negotiate_protocol
+from celltide.shared.tick_utils import apply_delta
 from .leaderboard import OBJECTIVE_FIELDS, Leaderboard
 from .natives import Natives
 
@@ -283,7 +283,7 @@ class GameServer:
                         continue
                     try:
                         if self.legacy:
-                            from cellgame.shared.models import INTENTION_DTYPE
+                            from celltide.shared.models import INTENTION_DTYPE
                             value = payload.get("data")
                             if isinstance(value, np.ndarray) and value.dtype.fields is not None:
                                 if value.ndim != 1 or value.dtype.names != INTENTION_DTYPE.names:

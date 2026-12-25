@@ -3,11 +3,11 @@ import threading
 
 import numpy as np
 
-from cellgame.client.http_server import ConsoleServer
-from cellgame.client.net import ClientState, GameClient
-from cellgame.shared.models import INTENTION_DTYPE
-from cellgame.species import flow_design
-from cellgame.species.runtime import load_rule, to_intentions, world_size
+from celltide.client.http_server import ConsoleServer
+from celltide.client.net import ClientState, GameClient
+from celltide.shared.models import INTENTION_DTYPE
+from celltide.species import flow_design
+from celltide.species.runtime import load_rule, to_intentions, world_size
 
 _session = None
 

@@ -3,11 +3,19 @@
  * Load in <head> without defer, so the page never flashes the wrong theme.
  * Sets <html data-theme>; every element with data-theme-toggle switches the
  * theme on click and shows its state in aria-pressed. Fires a
- * 'cellgame:theme' window event, which the world map listens for.
+ * 'celltide:theme' window event, which the world map listens for.
  */
 (function () {
   'use strict';
-  const KEY = 'cellgame.theme', html = document.documentElement;
+  // The game was called CellGame: keep what this browser saved under that name (macros, theme, view).
+  try {
+    for (const old of Object.keys(localStorage).filter(key => key.startsWith('cellgame.'))) {
+      const key = old.replace('cellgame.', 'celltide.');
+      if (localStorage.getItem(key) === null) localStorage.setItem(key, localStorage.getItem(old));
+      localStorage.removeItem(old);
+    }
+  } catch (_) { /* private mode: nothing was saved */ }
+  const KEY = 'celltide.theme', html = document.documentElement;
   function stored() {
     try { return localStorage.getItem(KEY); } catch (_) { return null; }
   }
@@ -25,7 +33,7 @@
       try { localStorage.setItem(KEY, html.dataset.theme); } catch (_) { /* private mode: not remembered */ }
     }
     sync();
-    window.dispatchEvent(new Event('cellgame:theme'));
+    window.dispatchEvent(new Event('celltide:theme'));
   }
   apply(stored(), false);
   document.addEventListener('DOMContentLoaded', () => {

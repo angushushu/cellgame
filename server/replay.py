@@ -3,9 +3,9 @@ import argparse
 import json
 import numpy as np
 
-from cellgame.shared.models import WorldArrays
-from cellgame.shared.protocol import decode_msg
-from cellgame.shared.tick_utils import apply_delta
+from celltide.shared.models import WorldArrays
+from celltide.shared.protocol import decode_msg
+from celltide.shared.tick_utils import apply_delta
 
 
 def iter_replay(path):

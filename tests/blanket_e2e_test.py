@@ -16,9 +16,9 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from cellgame.shared.models import Action
-from cellgame.shared.observation import BOUNDARY, EVENT_RESULT, R_OK, expand_observation
-from cellgame.shared.protocol import decode_msg, encode_msg
+from celltide.shared.models import Action
+from celltide.shared.observation import BOUNDARY, EVENT_RESULT, R_OK, expand_observation
+from celltide.shared.protocol import decode_msg, encode_msg
 
 try:
     from websockets.asyncio.client import connect
@@ -131,7 +131,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         private = Path(tmp) / "private_world.py"
         private.write_text(
-            "from cellgame.server.worlds.deep_dive import MANIFEST as BASE, on_epoch, on_event\n"
+            "from celltide.server.worlds.deep_dive import MANIFEST as BASE, on_epoch, on_event\n"
             "MANIFEST = {**BASE, 'visibility': {**BASE['visibility'], 'spectator': 'none'}}\n",
             encoding="utf-8")
         servers = [start_server(WS, HTTP, "--world-preset", "deep-dive"),

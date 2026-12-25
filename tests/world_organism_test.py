@@ -3,11 +3,11 @@ from pathlib import Path
 import sys
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from cellgame.server.world import WorldState
-from cellgame.server.world_rules import apply_world_params
-from cellgame.shared.arbiter import arbitrate
-from cellgame.shared.models import Action
-from cellgame.client.executor import to_intentions
+from celltide.server.world import WorldState
+from celltide.server.world_rules import apply_world_params
+from celltide.shared.arbiter import arbitrate
+from celltide.shared.models import Action
+from celltide.client.executor import to_intentions
 
 def apply(w, row):
     a=to_intentions([row]); result=arbitrate(a,w,w.constraints,player_ids=np.array([1]));w.apply_intentions(result);return len(result)

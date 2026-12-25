@@ -7,18 +7,18 @@ import sys
 import numpy as np
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.dirname(ROOT))
+sys.path.insert(0, ROOT)
 
-from cellgame.client.macros import (ACTIONS, CONDITIONS, MAX_NODES, Context, builtin_macros, evaluate,
+from celltide.client.macros import (ACTIONS, CONDITIONS, MAX_NODES, Context, builtin_macros, evaluate,
                                     reachable, steps_to_flow, validate_macro)
-from cellgame.client.orders import OrderBook, command_route
-from cellgame.server.perception import gather_observation
-from cellgame.server.world import WorldState
-from cellgame.shared.manifest import build_manifest
-from cellgame.shared.models import ARMOR_TYPE, INTENTION_DTYPE
-from cellgame.shared.observation import expand_observation, to_legacy_batch
-from cellgame.species.simple import Cell
-from cellgame.species.units import _per_cell_views
+from celltide.client.orders import OrderBook, command_route
+from celltide.server.perception import gather_observation
+from celltide.server.world import WorldState
+from celltide.shared.manifest import build_manifest
+from celltide.shared.models import ARMOR_TYPE, INTENTION_DTYPE
+from celltide.shared.observation import expand_observation, to_legacy_batch
+from celltide.species.simple import Cell
+from celltide.species.units import _per_cell_views
 
 EMPTY = np.empty((0,), dtype=INTENTION_DTYPE)
 GUERRILLA = {"name": "游击", "key": "1", "flow": {"start": "a", "nodes": [

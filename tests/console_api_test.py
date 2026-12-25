@@ -14,7 +14,7 @@ from client.executor import RuleExecutor
 from client.http_server import ConsoleServer
 from client.net import ClientState, GameClient
 from species.composer import PRESETS
-from cellgame.species.flow_design import config_to_design
+from celltide.species.flow_design import config_to_design
 from server.world import WorldState
 import numpy as np
 
@@ -127,7 +127,7 @@ def main():
         style, ctype = get_static("/ui.css")
         assert b"[data-theme=light]" in style and ctype.startswith("text/css")
         theme, ctype = get_static("/theme.js")
-        assert b"cellgame:theme" in theme and "javascript" in ctype
+        assert b"celltide:theme" in theme and "javascript" in ctype
         models, ctype = get_static("/world-view-models.js")
         assert b"Models" in models and "javascript" in ctype
         rejected = request("/api/service/apply", {"url": "http://localhost:9000/decide"},

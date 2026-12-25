@@ -4,12 +4,12 @@ from pathlib import Path
 import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from cellgame.server.world import WorldState
-from cellgame.shared.arbiter import arbitrate
-from cellgame.client.executor import to_intentions
-from cellgame.species.composer import PRESETS, FORMATIONS, decide_with_config, validate_config
+from celltide.server.world import WorldState
+from celltide.shared.arbiter import arbitrate
+from celltide.client.executor import to_intentions
+from celltide.species.composer import PRESETS, FORMATIONS, decide_with_config, validate_config
 
-from cellgame.species.composer import shape_cells
+from celltide.species.composer import shape_cells
 
 CUSTOM = [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2]]       # an L drawn in the lab's 5x5 editor
 

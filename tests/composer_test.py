@@ -14,7 +14,7 @@ from species.composer import PRESETS, build_source, validate_config, decide_with
 
 def world_minimum_test():
     """The species threshold never undercuts the world's reproduction rules."""
-    from cellgame.species.composer import DEFAULT, reproduce_threshold
+    from celltide.species.composer import DEFAULT, reproduce_threshold
     config = {**DEFAULT, "reproduce_at": 10}
     assert reproduce_threshold(config, {"reproduce_min_energy": 25, "reproduce_cost": 8}) == 25
     assert reproduce_threshold(config, {"reproduce_min_energy": 5, "reproduce_cost": 12}) == 12

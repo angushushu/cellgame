@@ -5,12 +5,12 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cellgame.client.executor import to_intentions
-from cellgame.client.net import ClientState, GameClient
-from cellgame.server.world import WorldState
-from cellgame.shared.arbiter import arbitrate
-from cellgame.shared.models import Action, WorldArrays
-from cellgame.shared.protocol import encode_msg, decode_msg
+from celltide.client.executor import to_intentions
+from celltide.client.net import ClientState, GameClient
+from celltide.server.world import WorldState
+from celltide.shared.arbiter import arbitrate
+from celltide.shared.models import Action, WorldArrays
+from celltide.shared.protocol import encode_msg, decode_msg
 
 
 def apply(world, row, pid=1):

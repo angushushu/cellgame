@@ -1,4 +1,4 @@
-package io.github.angushushu.cellgame;
+package io.github.angushushu.celltide;
 
 import android.app.Activity;
 import android.net.Uri;
@@ -23,7 +23,7 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         TextView status = new TextView(this);
-        status.setText("正在启动 CellGame…");
+        status.setText("正在启动 Cell Tide…");
         setContentView(status);
         String token = UUID.randomUUID().toString();
         BACKEND.execute(() -> {
@@ -35,8 +35,8 @@ public class MainActivity extends Activity {
                     if (!isDestroyed() && !isFinishing()) openGame(port, token);
                 });
             } catch (Exception e) {
-                Log.e("CellGame", "Backend startup failed", e);
-                runOnUiThread(() -> status.setText("无法启动 CellGame：" + e.getMessage()));
+                Log.e("Cell Tide", "Backend startup failed", e);
+                runOnUiThread(() -> status.setText("无法启动 Cell Tide：" + e.getMessage()));
             }
         });
     }
@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
             }
         });
         setContentView(web);
-        CookieManager.getInstance().setCookie(url, "cellgame_session=" + token + "; Path=/; HttpOnly; SameSite=Strict", ok -> {
+        CookieManager.getInstance().setCookie(url, "celltide_session=" + token + "; Path=/; HttpOnly; SameSite=Strict", ok -> {
             if (Boolean.TRUE.equals(ok) && web != null) web.loadUrl(url);
         });
     }

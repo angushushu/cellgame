@@ -23,18 +23,18 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from cellgame.client.executor import to_intentions
-from cellgame.client.rule_loader import load_rule
-from cellgame.server.perception import gather_observation
-from cellgame.server.sim_process import resolve_tick
-from cellgame.server.world import WorldState
-from cellgame.server.world_rules import apply_world_params, run_tick_event
-from cellgame.server.worlds import deep_dive
-from cellgame.shared.manifest import build_manifest
-from cellgame.shared.observation import (
+from celltide.client.executor import to_intentions
+from celltide.client.rule_loader import load_rule
+from celltide.server.perception import gather_observation
+from celltide.server.sim_process import resolve_tick
+from celltide.server.world import WorldState
+from celltide.server.world_rules import apply_world_params, run_tick_event
+from celltide.server.worlds import deep_dive
+from celltide.shared.manifest import build_manifest
+from celltide.shared.observation import (
     BOUNDARY, DIED_ATTACK, EVENT_DIED, INTERIOR, expand_observation, intentions_to_v2, to_legacy_batch,
 )
-from cellgame.species import simple as sdk
+from celltide.species import simple as sdk
 
 SPECIES = {name: (ROOT / "species" / f"{file}.py").read_text(encoding="utf-8")
            for name, file in (("swarm", "swarm"), ("blob", "blob"),

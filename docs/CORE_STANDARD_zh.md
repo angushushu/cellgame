@@ -1,10 +1,10 @@
-# CellGame 核心接口标准 1.0.0-rc.1
+# Cell Tide 核心接口标准 1.0.0-rc.1
 
 本文件规定第三方客户端、算法与世界规则如何对接参考内核。当前为第一版候选标准；候选期间的变动仍须修改版本并更新测试。包版本 `0.3.0` 与接口版本分别管理。动画、网页布局和 GUI 的 HTTP 状态接口不参与游戏规则。
 
 ## 1. 公开入口与版本
 
-Python 集成统一从 `cellgame.api` 导入。导入不会打开网页、监听端口或启动进程，且不依赖 `cellgame.client`。原来的内部导入路径暂时保留兼容，新的集成应使用公开入口。
+Python 集成统一从 `celltide.api` 导入。导入不会打开网页、监听端口或启动进程，且不依赖 `celltide.client`。原来的内部导入路径暂时保留兼容，新的集成应使用公开入口。
 
 | 接口 | 当前版本 | 作用 |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ Python 集成统一从 `cellgame.api` 导入。导入不会打开网页、监听
 
 规则文件可声明对应的 Python 接口版本；省略视为 1，未知版本会拒绝加载。版本声明不提供权限隔离，Python 文件始终是可信本地程序。
 
-机器可读定义位于 `shared/contract-v1.json`；`describe_contract()` 返回同一内容。使用 `python -m cellgame contract` 查看，添加 `--schema` 输出 JSON Schema。客户端及服务端的 HTTP 页面均提供只读 `/api/contract` 与 `/api/protocol-schema`。
+机器可读定义位于 `shared/contract-v1.json`；`describe_contract()` 返回同一内容。使用 `python -m celltide contract` 查看，添加 `--schema` 输出 JSON Schema。客户端及服务端的 HTTP 页面均提供只读 `/api/contract` 与 `/api/protocol-schema`。
 
 兼容原则：可以增加可选消息字段；接收者忽略不认识的字段与消息类型。不能在原版本中重排表格列、复用已有动作编号、改变未知信息的含义或扩大玩家权限。二进制表布局的变化需要新的观察格式；传输编码的变化需要新的协议版本。不支持的清单能力必须明确拒绝，不能静默当作已实现。`/api/state`、`/api/preview` 等 GUI 路由、可变世界数组的存储布局、私有下划线成员不属于稳定标准。
 
@@ -141,7 +141,7 @@ HTTP 使用本机 `POST /decide`（路径可自行配置）；stdio 每行一份
 {"tick":3,"actions":[[4,4,4,4,3,0,0]]}
 ```
 
-tick 必须与请求相同且为整数；actions 必须是列表，最多等于本次自有细胞数；HTTP 和 stdio 使用同一校验器。客户端将合法动作转换为网络提议。超时或异常时客户端显示错误，本轮返回空动作。模型进程可自行使用 PyTorch、AIF、搜索或其他运算，接口不限制算法。示例 `python -m cellgame.examples.local_agent_service`，详细接入说明见 `automaton_zh.md`。这些响应不赋予模型改世界能量参数的权限。
+tick 必须与请求相同且为整数；actions 必须是列表，最多等于本次自有细胞数；HTTP 和 stdio 使用同一校验器。客户端将合法动作转换为网络提议。超时或异常时客户端显示错误，本轮返回空动作。模型进程可自行使用 PyTorch、AIF、搜索或其他运算，接口不限制算法。示例 `python -m celltide.examples.local_agent_service`，详细接入说明见 `automaton_zh.md`。这些响应不赋予模型改世界能量参数的权限。
 
 ## 7. 服务端世界接口
 
@@ -166,7 +166,7 @@ after_actions / before_ecology 的命令为 kill 或 adjust_energy，支持可�
 `resolve_tick(world, pending, rules=None)` 是不依赖网络的“行动结算 + 生态”阶段。pending 为 `{player_id:(INTENTION_DTYPE数组,等长玩家ID数组)}`；返回行动计数。它不推进 tick、不管理连接，也不调用 on_event / on_epoch。省略 rules 不会自动加载默认材料规则。嵌入式宿主需要自行安排外围阶段：
 
 ```python
-from cellgame.api import (
+from celltide.api import (
     WorldState, build_manifest, gather_observation, expand_observation,
     resolve_tick, load_rule, to_legacy_batch, to_intentions,
 )
@@ -187,7 +187,7 @@ counts = resolve_tick(world, {1: (actions, np.full(len(actions), 1, dtype=np.int
 world.tick += 1
 ```
 
-开发其他语言或独立界面时可以只使用协议；无需使用这个 Python 内存宿主。可运行的无 GUI 示例为 `python -m cellgame.examples.protocol_agent --server ws://127.0.0.1:8765`，连接 radius / blanket 世界。
+开发其他语言或独立界面时可以只使用协议；无需使用这个 Python 内存宿主。可运行的无 GUI 示例为 `python -m celltide.examples.protocol_agent --server ws://127.0.0.1:8765`，连接 radius / blanket 世界。
 
 ## 8. 标准的当前边界
 

@@ -1,6 +1,6 @@
 <div align="center">
 
-# 🧬 CellGame
+# 🧬 Cell Tide
 
 **Build a species. Shape its behavior. See what emerges.**
 
@@ -17,13 +17,13 @@ A multiplayer cellular world where programmable organisms live, explore, and int
 
 ---
 
-## 🌱 What is CellGame?
+## 🌱 What is Cell Tide?
 
-CellGame is an experimental multiplayer simulation about building life from simple parts. Create a species, choose how its cells act, and let it share a changing world with other players. Cells can gather food, move, reproduce, connect, cooperate, or compete. Connected cells can form larger organisms; local strategies can coordinate them at different scales.
+Cell Tide is an experimental multiplayer simulation about building life from simple parts. Create a species, choose how its cells act, and let it share a changing world with other players. Cells can gather food, move, reproduce, connect, cooperate, or compete. Connected cells can form larger organisms; local strategies can coordinate them at different scales.
 
 The **server owns the world** and validates every proposed action. Player rules run locally, so you can experiment with visual behavior modules, Python code, or an external agent without uploading your source code to the server.
 
-> **Project status:** CellGame is an alpha prototype. The simulation is two-dimensional; the apparent depth, breathing, and particles are visual effects. Some interfaces and mechanics remain experimental.
+> **Project status:** Cell Tide is an alpha prototype. The simulation is two-dimensional; the apparent depth, breathing, and particles are visual effects. Some interfaces and mechanics remain experimental.
 
 ## ✨ Explore the world
 
@@ -69,7 +69,7 @@ python -m venv venv
 .\venv\Scripts\python.exe -m client.main
 ```
 
-On macOS or Linux, use `venv/bin/python` instead. For an installed local package, the entry points are `cellgame-server` and `cellgame-client`, or `python -m cellgame server` and `python -m cellgame client`. **PyPI installation is planned; do not assume the package is published.**
+On macOS or Linux, use `venv/bin/python` instead. For an installed local package, the entry points are `celltide-server` and `celltide-client`, or `python -m celltide server` and `python -m celltide client`. **PyPI installation is planned; do not assume the package is published.**
 
 > **Network and code safety:** The prototype does not provide authentication or encrypted transport. Use it on a trusted network; bind the server to `127.0.0.1` for local-only play. Player and world rules are Python code and are not security sandboxes—run only code you trust.
 
@@ -139,17 +139,17 @@ The default legacy mode provides broad world information. Radius and deep-dive m
 
 ## 🔌 Core & protocol
 
-CellGame separates the world engine, the player-side rule interface, and the network protocol from the bundled web interface. The candidate **`1.0.0-rc.1` core contract** describes observation, action, identity, version negotiation, and encoding. The GUI’s HTTP endpoints are implementation details, not the stable public protocol.
+Cell Tide separates the world engine, the player-side rule interface, and the network protocol from the bundled web interface. The candidate **`1.0.0-rc.1` core contract** describes observation, action, identity, version negotiation, and encoding. The GUI’s HTTP endpoints are implementation details, not the stable public protocol.
 
 ```python
-import cellgame.api
+import celltide.api
 ```
 
 After installing the project, print the machine-readable registry or schema with:
 
 ```bash
-python -m cellgame contract
-python -m cellgame contract --schema
+python -m celltide contract
+python -m celltide contract --schema
 ```
 
 Read [Core Standard](../docs/CORE_STANDARD_zh.md) for integration details and [Core Review](../docs/CORE_REVIEW_zh.md) for current limits and future work.
@@ -158,7 +158,7 @@ Read [Core Standard](../docs/CORE_STANDARD_zh.md) for integration details and [C
 
 | Path | Purpose |
 | :--- | :--- |
-| [`cellgame/`](../cellgame/) | Public package entry points and API |
+| [`celltide/`](../celltide/) | Public package entry points and API |
 | [`server/`](../server/) | World simulation, networking, rules, and dashboard |
 | [`client/`](../client/) | Player console, local rules, and agent adapters |
 | [`shared/`](../shared/) | Protocol, data models, contracts, and shared logic |

@@ -1,4 +1,4 @@
-"""Local CellGame HTTP adapter example (a hand-written policy, not an ML model).
+"""Local Cell Tide HTTP adapter example (a hand-written policy, not an ML model).
 
 Replace choose_actions() with model inference while keeping the JSON contract.
 Run from the project directory: python examples/local_agent_service.py
@@ -45,5 +45,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    print("CellGame example adapter listening on http://127.0.0.1:9000/decide", flush=True)
+    print("Cell Tide example adapter listening on http://127.0.0.1:9000/decide", flush=True)
     ThreadingHTTPServer(("127.0.0.1", 9000), Handler).serve_forever()

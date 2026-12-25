@@ -34,14 +34,14 @@ from .macros import builtin_macros, vocabulary
 from .orders import COMMAND_ROUTES, command_route
 from .preview import run_preview_isolated
 from .state_frame import WAIT_SECONDS, as_text, map_layers, pack_frame
-from cellgame.species.composer import FORMATIONS
-from cellgame.species import flow_design
-from cellgame.shared.profiles import default_color, validate_profile
-from cellgame.shared.chat import validate_chat_text
-from cellgame.shared import WEB_ASSETS
+from celltide.species.composer import FORMATIONS
+from celltide.species import flow_design
+from celltide.shared.profiles import default_color, validate_profile
+from celltide.shared.chat import validate_chat_text
+from celltide.shared import WEB_ASSETS
 
 
-from cellgame import __version__ as CLIENT_VERSION
+from celltide import __version__ as CLIENT_VERSION
 
 WORLD_RULE_KEYS = ("reproduce_min_energy", "reproduce_cost", "child_energy", "move_cost",
                    "eat_gain", "bonded_eat_bonus", "attack_cost", "push_cost", "block_attack_cost", "metabolism_interval",
@@ -190,7 +190,7 @@ class ConsoleServer:
                 if srv.mobile_token is None:
                     return True
                 if (self.headers.get('Host') == f'127.0.0.1:{srv.port}'
-                        and f'cellgame_session={srv.mobile_token}' in
+                        and f'celltide_session={srv.mobile_token}' in
                         [item.strip() for item in self.headers.get('Cookie', '').split(';')]):
                     return True
                 self._send(403, json.dumps({'error': '来源不允许'}))
@@ -230,10 +230,10 @@ class ConsoleServer:
                     except (KeyError, ValueError, IndexError):
                         self._send(400, json.dumps({"error": "坐标无效"}))
                 elif self.path == "/api/contract":
-                    from cellgame.shared.contract import describe_contract
+                    from celltide.shared.contract import describe_contract
                     self._send(200, json.dumps(describe_contract()))
                 elif self.path == "/api/protocol-schema":
-                    from cellgame.shared.contract import protocol_schema
+                    from celltide.shared.contract import protocol_schema
                     self._send(200, json.dumps(protocol_schema()), "application/schema+json")
                 elif self.path == "/api/macros":
                     self._send(200, json.dumps({"vocabulary": vocabulary(), "builtin": builtin_macros()}))

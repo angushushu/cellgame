@@ -38,9 +38,9 @@ flowchart macro has an exact code form; see macro_code.py.
 from dataclasses import dataclass
 from typing import Any
 
-from cellgame.shared import flowgraph
-from cellgame.shared.flowgraph import Spec, Words, exits as _exits, reachable
-from cellgame.shared.models import ARMOR_TYPE, FAUNA_TOUGHNESS
+from celltide.shared import flowgraph
+from celltide.shared.flowgraph import Spec, Words, exits as _exits, reachable
+from celltide.shared.models import ARMOR_TYPE, FAUNA_TOUGHNESS
 
 Macro = dict[str, Any]
 Row = list[int]

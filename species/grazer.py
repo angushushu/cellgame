@@ -7,7 +7,7 @@ Empty neighbor <=> species == 0.
 """
 import numpy as np
 
-from cellgame.shared.models import Action
+from celltide.shared.models import Action
 
 
 def _neighbors(row):

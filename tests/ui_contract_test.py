@@ -94,7 +94,7 @@ def check(path, client=False):
         }
         js = ("const nodes=" + json.dumps(values) + "; const $=id=>nodes[id]; "
               + helpers.group(0) + play.group(0) + ";" + function.group(0) + "; buildLaunchCommand(); "
-              + "if (!nodes.launchCommand.textContent.includes('cellgame server --world-preset lush --game-speed fast --world-size 384 --seed 12 --port 8766 --http-port 8082 --game-mode manual --spawn-mode near --spawn-distance 30 --scoreboard off')) throw Error('bad command: '+nodes.launchCommand.textContent);"
+              + "if (!nodes.launchCommand.textContent.includes('celltide server --world-preset lush --game-speed fast --world-size 384 --seed 12 --port 8766 --http-port 8082 --game-mode manual --spawn-mode near --spawn-distance 30 --scoreboard off')) throw Error('bad command: '+nodes.launchCommand.textContent);"
               + "nodes.worldGameMode.value='creative'; buildLaunchCommand(); if (!nodes.launchCommand.hidden) throw Error('unknown game mode accepted'); nodes.worldGameMode.value='manual';"
               + "if (!nodes.launchCommand.textContent.includes('--bonded-eat-bonus 2')) throw Error('missing bonded bonus');"
               + "nodes.worldSpawnMode.value='point'; nodes.worldSpawnX.value='20'; buildLaunchCommand();"

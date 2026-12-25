@@ -19,7 +19,7 @@ EXIT_SECONDS = 9    # the server's own limits add up to less than this
 PRELUDE = """
 import multiprocessing, signal, sys, threading
 import server.main as entry
-from cellgame.server.net import GameServer
+from celltide.server.net import GameServer
 
 def stop():
     print("STOPPING", flush=True)
@@ -77,7 +77,7 @@ def prepare():
 # The signal arrives while the native species, a client in the server itself, plays.
 WITH_NATIVE = """
 def prepare():
-    from cellgame.server.natives import Natives, Visits
+    from celltide.server.natives import Natives, Visits
     Visits.decide = lambda self, tick, others, here, cells: None if here else "come"
     original = Natives.step
     async def step(self):

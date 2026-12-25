@@ -7,13 +7,13 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from cellgame.server.perception import gather_observation
-from cellgame.server.sim_process import resolve_tick
-from cellgame.server.world import WorldState
-from cellgame.shared.arbiter import arbitrate
-from cellgame.shared.manifest import ManifestError, build_manifest, compile_rules
-from cellgame.shared.models import INTENTION_DTYPE, Action
-from cellgame.shared.observation import (
+from celltide.server.perception import gather_observation
+from celltide.server.sim_process import resolve_tick
+from celltide.server.world import WorldState
+from celltide.shared.arbiter import arbitrate
+from celltide.shared.manifest import ManifestError, build_manifest, compile_rules
+from celltide.shared.models import INTENTION_DTYPE, Action
+from celltide.shared.observation import (
     BOUNDARY, DIED_ATTACK, DIED_STARVED, EVENT_BORN, EVENT_DIED, EVENT_RESULT, HIDDEN, INTERIOR,
     MINE, MINE_BONDED, OTHER, R_BLOCKED, R_CONTESTED, R_DISABLED, R_DUPLICATE, R_INVALID,
     R_NO_ENERGY, R_OK, R_ROLE, expand_observation, to_legacy_batch,
@@ -215,7 +215,7 @@ def test_sense_action_costs_energy_and_boosts_next_observation():
 
 
 def test_sense_survives_v2_and_legacy_row_conversion():
-    from cellgame.client.executor import to_intentions
+    from celltide.client.executor import to_intentions
     world = world_with({**BLANKET, "actions": {"sense": {"enabled": True}}})
     cid = world.place_cell(1, 10, 10, energy=20)
     assert len(world.intentions_from_v2(1, [[cid, int(Action.SENSE), 0, 0, 2]])) == 1
@@ -324,9 +324,9 @@ def decide_cell(cell):
 
 
 def test_sdk_exposes_roles_results_and_hidden_layers():
-    from cellgame.client.rule_loader import load_rule
-    from cellgame.client.executor import to_intentions
-    from cellgame.shared.observation import intentions_to_v2
+    from celltide.client.rule_loader import load_rule
+    from celltide.client.executor import to_intentions
+    from celltide.shared.observation import intentions_to_v2
     world = world_with(BLANKET)
     ids = block(world, 1, 5, 5, 5)
     decide = load_rule(SDK_RULE)
@@ -347,8 +347,8 @@ def test_sdk_exposes_roles_results_and_hidden_layers():
 
 
 def test_known_map_fades_old_tiles_and_drops_own_ghosts():
-    from cellgame.shared.models import WorldArrays
-    from cellgame.shared.observation import observation_to_world, remember
+    from celltide.shared.models import WorldArrays
+    from celltide.shared.observation import observation_to_world, remember
     world = world_with(BLANKET)
     a = world.place_cell(1, 3, 3)
     world.place_cell(1, 15, 15)
@@ -370,7 +370,7 @@ def test_known_map_fades_old_tiles_and_drops_own_ghosts():
 
 def test_events_survive_json_for_controllers():
     import json
-    from cellgame.shared.observation import observation_to_json
+    from celltide.shared.observation import observation_to_json
     world = world_with(BLANKET)
     world.place_cell(1, 5, 5, energy=20)
     resolve_tick(world, {1: (intents((5, 5, 6, 5, Action.REPRODUCE, 0, 0)), np.array([1], np.int32))})
@@ -427,7 +427,7 @@ def test_group_move_followers_are_contested_not_interrupted():
 
 
 def test_deep_dive_keeps_its_map_from_spectators():
-    from cellgame.server.main import resolve_manifest
+    from celltide.server.main import resolve_manifest
     manifest = resolve_manifest(str(Path(__file__).resolve().parents[1] / "server" / "worlds" / "deep_dive.py"))
     assert manifest["visibility"]["spectator"] == "none"
     assert manifest["combat"]["bonded_support_percent"] == 50
@@ -464,7 +464,7 @@ def test_combat_section_validation():
 
 
 def test_client_animation_events_from_observations():
-    from cellgame.shared.observation import visual_events
+    from celltide.shared.observation import visual_events
     world = world_with(BLANKET)
     world.place_cell(1, 5, 5, energy=20)
     world.place_cell(1, 9, 9, energy=20)

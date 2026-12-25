@@ -116,7 +116,7 @@ def protocol_schema():
         "error": {"message": {"type": "string"}, "code": {"type": "string"}},
     }
     base = {"$schema": "https://json-schema.org/draft/2020-12/schema",
-            "title": "CellGame transport v2 / " + CONTRACT_VERSION,
+            "title": "Cell Tide transport v2 / " + CONTRACT_VERSION,
             "type": "object", "required": ["type", "payload"],
             "properties": {"type": {"type": "string", "minLength": 1, "maxLength": 64},
                            "payload": {"type": "object"}},

@@ -6,9 +6,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import numpy as np
 
-from cellgame.server.settings import SPEED_TICK_MS, resolve_server_settings
-from cellgame.server.spawning import SpawnRules, choose_center
-from cellgame.server.world import WorldState
+from celltide.server.settings import SPEED_TICK_MS, resolve_server_settings
+from celltide.server.spawning import SpawnRules, choose_center
+from celltide.server.world import WorldState
 
 SIZE = 256
 

@@ -12,10 +12,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from cellgame.client.settings import CLIENT_OPTIONS, resolve_client_settings
-from cellgame.server.main import world_parameters_for
-from cellgame.server.settings import SERVER_OPTIONS, resolve_server_settings
-from cellgame.shared.properties import PropertiesError, parse_properties, render_properties
+from celltide.client.settings import CLIENT_OPTIONS, resolve_client_settings
+from celltide.server.main import world_parameters_for
+from celltide.server.settings import SERVER_OPTIONS, resolve_server_settings
+from celltide.shared.properties import PropertiesError, parse_properties, render_properties
 
 
 def expect_error(text, fragment):
@@ -54,13 +54,13 @@ def test_parse_rejects_bad_input_with_line_numbers():
 
 
 def test_default_file_round_trips():
-    text = render_properties(SERVER_OPTIONS, "CellGame 服务器设置")
-    assert text.startswith("# CellGame 服务器设置")
+    text = render_properties(SERVER_OPTIONS, "Cell Tide 服务器设置")
+    assert text.startswith("# Cell Tide 服务器设置")
     assert "server-port=8765" in text and "world-preset=balanced" in text and "\nworld-rules=\n" in text
     parsed = parse_properties(text, SERVER_OPTIONS)
     assert parsed["server-port"] == 8765 and parsed["world-preset"] == "balanced"
     assert "world-rules" not in parsed and "perception" not in parsed
-    client_text = render_properties(CLIENT_OPTIONS, "CellGame 客户端设置")
+    client_text = render_properties(CLIENT_OPTIONS, "Cell Tide 客户端设置")
     assert parse_properties(client_text, CLIENT_OPTIONS)["server"] == "ws://localhost:8765"
 
 
@@ -120,7 +120,7 @@ def test_client_precedence():
 
 
 def test_manifest_options_from_properties():
-    from cellgame.server.main import manifest_for
+    from celltide.server.main import manifest_for
     settings = resolve_server_settings(server_args(), {
         "world-preset": "deep-dive", "sense-radius": 2, "spectator-map": "full",
         "bonded-support-percent": 30}, ROOT)

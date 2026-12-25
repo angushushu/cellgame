@@ -7,8 +7,8 @@ import time
 
 import numpy as np
 
-from cellgame.client.local_service import controller_message, response_actions
-from cellgame.shared.models import INTENTION_DTYPE
+from celltide.client.local_service import controller_message, response_actions
+from celltide.shared.models import INTENTION_DTYPE
 
 
 class ExternalAgentExecutor:

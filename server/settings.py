@@ -9,9 +9,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from cellgame.shared.manifest import METRICS, PERCEPTION_MODELS
-from cellgame.shared.properties import Option, resolve
-from cellgame.shared.world_parameters import BOUNDS, DEFAULTS
+from celltide.shared.manifest import METRICS, PERCEPTION_MODELS
+from celltide.shared.properties import Option, resolve
+from celltide.shared.world_parameters import BOUNDS, DEFAULTS
 
 PRESETS = ("balanced", "lush", "challenging", "deep-dive", "go")
 SPEED_TICK_MS = {"slow": 3000, "normal": 1000, "fast": 500}   # game-speed -> milliseconds per tick
@@ -25,7 +25,7 @@ NATIVE_WORLDS = ("balanced", "lush")       # solo unless set; the other worlds a
 SCOREBOARD_OBJECTIVES = ("cells", "peak", "kills", "alive")
 SCOREBOARD_CHOICES = (*SCOREBOARD_OBJECTIVES, "off")
 SCOREBOARD_TITLE_MAX = 24
-TITLE = "CellGame 服务器设置（server.properties）"
+TITLE = "Cell Tide 服务器设置（server.properties）"
 
 _ECONOMY_HELP = {
     "move_cost": "移动一格消耗的能量", "attack_cost": "攻击细胞消耗的能量",

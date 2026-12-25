@@ -36,6 +36,6 @@ if errorlevel 1 (
 )
 
 echo [start] starting the server in a new window ...
-start "CellGame server" "%ROOT%\server\start.bat"
+start "Cell Tide server" "%ROOT%\server\start.bat"
 echo [start] starting the client; the species lab will open in your browser.
 call "%ROOT%\client\start.bat"

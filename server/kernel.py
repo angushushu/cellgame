@@ -4,8 +4,8 @@ Does not increment time, run epoch/on_event hooks, or handle sessions. Hosts
 control those phases explicitly (see CORE_STANDARD_zh.md).
 """
 import numpy as np
-from cellgame.shared.arbiter import arbitrate
-from cellgame.shared.observation import R_CONTESTED, R_INTERRUPTED, R_BLOCKED
+from celltide.shared.arbiter import arbitrate
+from celltide.shared.observation import R_CONTESTED, R_INTERRUPTED, R_BLOCKED
 from .world_rules import apply_ecology_commands, view_for
 
 EMPTY_COUNTS = {"move": 0, "attack": 0, "reproduce": 0, "eat": 0, "change": 0, "state": 0, "die": 0}

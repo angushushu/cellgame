@@ -26,12 +26,12 @@ import webbrowser
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from cellgame.client.executor import RuleExecutor
-from cellgame.client.http_server import ConsoleServer
-from cellgame.client.net import ClientState, GameClient
-from cellgame.client.settings import CLIENT_OPTIONS, TITLE, resolve_client_settings
-from cellgame.shared.output import print_any_text
-from cellgame.shared.properties import PropertiesError, load_properties
+from celltide.client.executor import RuleExecutor
+from celltide.client.http_server import ConsoleServer
+from celltide.client.net import ClientState, GameClient
+from celltide.client.settings import CLIENT_OPTIONS, TITLE, resolve_client_settings
+from celltide.shared.output import print_any_text
+from celltide.shared.properties import PropertiesError, load_properties
 from pathlib import Path
 
 
@@ -55,7 +55,7 @@ def apply_config(ap, args):
 async def headless_main(args):
     state = ClientState()
     if args.agent:
-        from cellgame.client.external_agent import ExternalAgentExecutor
+        from celltide.client.external_agent import ExternalAgentExecutor
         executor = ExternalAgentExecutor(args.agent)
     else:
         executor = RuleExecutor()
@@ -103,7 +103,7 @@ async def connect_at_startup(client: GameClient, state: ClientState, url: str, n
 
 def main():
     print_any_text()
-    ap = argparse.ArgumentParser(description="CellGame client")
+    ap = argparse.ArgumentParser(description="Cell Tide client")
     ap.add_argument("--config", help="client.properties file (created with defaults if missing)")
     ap.add_argument("--server")
     ap.add_argument("--name")
@@ -141,7 +141,7 @@ def main():
         state.rules_status = "自定义规则已启用"
         state.controller_type = "自定义代码"
     elif not args.rules:
-        from cellgame.species.flow_design import DEFAULT_DESIGN, design_source
+        from celltide.species.flow_design import DEFAULT_DESIGN, design_source
         source = design_source(DEFAULT_DESIGN)
         executor.load(source)
         state.rules_source = source

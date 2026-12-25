@@ -1,4 +1,4 @@
-/* CellGame species lab, "流程图" tab: the species drawn as a flowchart.
+/* Cell Tide species lab, "流程图" tab: the species drawn as a flowchart.
  *
  * Presets load a ready flowchart. The tab lists the chart as numbered steps
  * (one line per box and where its exits lead); a step opens the full drag

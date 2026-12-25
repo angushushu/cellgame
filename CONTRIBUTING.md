@@ -1,12 +1,12 @@
-# 参与 CellGame · Contributing
+# 参与 Cell Tide · Contributing
 
-CellGame 是 GPL-3.0-or-later 授权的开源游戏，欢迎任何形式的参与。
-CellGame is open source under GPL-3.0-or-later; contributions of every size are welcome.
+Cell Tide 是 GPL-3.0-or-later 授权的开源游戏，欢迎任何形式的参与。
+Cell Tide is open source under GPL-3.0-or-later; contributions of every size are welcome.
 Issues and pull requests may be written in Chinese or English.
 
 ## 可以做什么 · Ways to help
 
-- **报告问题 · Report bugs**：在 GitHub Issues 写下怎么复现、期望什么、实际发生了什么，附上版本号（`python -m cellgame --version`）和系统。
+- **报告问题 · Report bugs**：在 GitHub Issues 写下怎么复现、期望什么、实际发生了什么，附上版本号（`python -m celltide --version`）和系统。
 - **分享物种和世界 · Share species and worlds**：物种程序见 [docs/automaton_zh.md](docs/automaton_zh.md)，世界规则见 [docs/world_rules_zh.md](docs/world_rules_zh.md)。在 Issues 或 Discussions 里分享你的物种、宏和服务器设置。
 - **改代码 · Code**：修 bug、加方块和野生动物、翻译界面、改进文档。较大的改动请先开 Issue 讨论方向。
 
