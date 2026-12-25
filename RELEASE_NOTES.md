@@ -1,12 +1,18 @@
-# Cell Tide 0.3.0
+# Cell Tide 0.3.1
 
-第一个开源版本（GPL-3.0-or-later）。游戏原名 CellGame，从这一版起叫 **Cell Tide**。
+这一版解决远程服务器流量大、刚进入就灭绝的问题，并让 Linux 服务器一条命令就能开服。
+
+- **大地图的网络流量约为以前的百分之一**：512×512 的世界从每秒约 300 KB 降到约 2 KB，进入世界时的下载从约 1.2 MB 降到约 60 KB。规则和物种程序得到的数据不变（[做法和测量](https://github.com/angushushu/celltide/blob/main/docs/PERFORMANCE_zh.md#网络流量)）。
+- **刚进入时不再因为网络慢而灭绝**：第一次交回决定之前最多等 30 秒，之后仍是连续 3 刻没有交回才判定掉线。
+- **Linux 服务器一条命令开服**：`git clone` 后运行 `./start-server.sh`，它会装依赖、注册开机自启的服务并启动。
+
+新旧版本可以互相连接。**服务器和客户端都更新后**流量才会减少；只更新服务器，也能解决刚进入就灭绝的问题。
 
 ## 下载哪一个
 
 | 文件 | 适合 |
 | :--- | :--- |
-| `CellTide-….zip` | **一个人玩或开服务器**。完整游戏（服务器和客户端），需要 Python 3.10 或更高版本，第一次运行自动安装依赖。解压后 Windows 双击 `Start-Game.bat`，macOS / Linux 运行 `./start-game.sh` |
+| `CellTide-….zip` | **一个人玩或开服务器**。完整游戏（服务器和客户端），需要 Python 3.10 或更高版本，第一次运行自动安装依赖。解压后 Windows 双击 `Start-Game.bat`，macOS / Linux 运行 `./start-game.sh`；Linux 服务器运行 `./start-server.sh` |
 | `CellTide-…-win-x64.exe` | Windows 客户端 |
 | `CellTide-…-mac-arm64.dmg`、`…-mac-x64.dmg` | Mac 客户端：Apple 芯片、Intel |
 | `CellTide-…-linux-x86_64.AppImage` | Linux 客户端 |
@@ -16,7 +22,9 @@
 
 安装包都没有签名，系统可能拦截：Windows 选“更多信息 → 仍要运行”，Mac 在“系统设置 → 隐私与安全性”里允许打开，安卓要允许安装未知来源的应用。
 
-## 新内容
+## 0.3.0 的新内容
+
+0.3.0 是第一个开源版本（GPL-3.0-or-later）。游戏原名 CellGame，从那一版起叫 **Cell Tide**。
 
 - **实时指挥**：右键拖出任意形状的选区圈选细胞或个体，按快捷键下令；内置移动、进攻、觅食等宏。
 - **地图里的公屏和计分板**：像 Minecraft 一样，回车聊天，右上角计分板，按住 Tab 看完整列表；服主用 `scoreboard=cells|peak|kills|alive|off` 选排名项，旧的 `leaderboard` 仍然有效；加入、离开和灭绝会在公屏播报。

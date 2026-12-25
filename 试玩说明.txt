@@ -1,4 +1,4 @@
-﻿Cell Tide 0.3.0 试玩说明
+﻿Cell Tide 0.3.1 试玩说明
 
 一、准备
 
@@ -56,7 +56,7 @@
 另开终端：
     python -m celltide client
 
-也可以先构建安装包（见 docs/publishing_zh.md），安装 dist/celltide-0.3.0-py3-none-any.whl 后运行 celltide-server 和 celltide-client；本版本尚未发布到 PyPI。
+也可以先构建安装包（见 docs/publishing_zh.md），安装 dist/celltide-0.3.1-py3-none-any.whl 后运行 celltide-server 和 celltide-client；本版本尚未发布到 PyPI。
 
 如出现“python not found”，请重新安装或配置 Python 的 PATH。如果网页打不开，请先确认对应的服务端或客户端窗口仍在运行，并检查 8080、8081、8765 端口是否被占用。
 

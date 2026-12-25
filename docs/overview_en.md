@@ -47,7 +47,7 @@ The **server owns the world** and validates every proposed action. Player rules 
 
 ### Windows: start from source
 
-To play alone, double-click **`Start-Game.bat`**: it starts the server in its own window, then the client, and opens the species lab in your browser. For multiplayer, the host double-clicks **`Start-Server.bat`** and every player **`Start-Client.bat`**, in any order: the client keeps trying the configured server until it is up. The startup scripts use `server.properties` and `client.properties` respectively. The scripts under `server/` and `client/` can also start the applications from source.
+To play alone, double-click **`Start-Game.bat`**: it starts the server in its own window, then the client, and opens the species lab in your browser. For multiplayer, the host double-clicks **`Start-Server.bat`** and every player **`Start-Client.bat`**, in any order: the client keeps trying the configured server until it is up. The startup scripts use `server.properties` and `client.properties` respectively. The scripts under `server/` and `client/` can also start the applications from source. On a Linux server, `./start-server.sh` installs the server as a service and starts it.
 
 Open:
 

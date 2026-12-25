@@ -2,7 +2,8 @@
 
 The zip holds the game's source tree as git knows it (tracked files plus new,
 not-ignored ones), under one top folder, with launchers that work on a fresh
-machine: Start-Game.bat on Windows, start-game.sh on macOS and Linux.
+machine: Start-Game.bat on Windows, start-game.sh on macOS and Linux,
+start-server.sh on a Linux server.
 
     python tools/make_release.py [--out DIR] [--version 0.3.0-beta.1]
 
@@ -22,7 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # .properties files are left out so the first run writes current defaults.
 EXCLUDED_PREFIXES = (".github/", "tools/", "build/", "dist")
 EXCLUDED_FILES = {".gitignore", ".gitattributes", "server.properties", "client.properties"}
-REQUIRED = ("LICENSE", "README.md", "requirements.txt", "Start-Game.bat", "start-game.sh",
+REQUIRED = ("LICENSE", "README.md", "requirements.txt", "Start-Game.bat", "start-game.sh", "start-server.sh",
             "server/main.py", "client/main.py", "client/console.html")
 EXECUTABLE = 0o100755 << 16
 REGULAR = 0o100644 << 16

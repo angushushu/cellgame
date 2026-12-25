@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Cell Tide 服务端：在 Linux 服务器（如阿里云 ECS）上安装和管理。
 #
+#   ./server/server.sh up      开服：有 systemd 就同 install，没有就同 run
 #   ./server/server.sh install [--port 8765] [--web-port 8080]
 #                         装好 Python 依赖、放行端口、注册开机自启的服务并启动
 #   ./server/server.sh port 25565 [--web-port 9000]
@@ -19,6 +20,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 VENV="$ROOT/venv"
 PY="$VENV/bin/python"
 PROPS="$ROOT/server.properties"
+SELF=${CELLTIDE_COMMAND:-./server/server.sh}     # 提示里写用户实际运行的那个脚本
 SERVICE=celltide
 UNIT="/etc/systemd/system/$SERVICE.service"
 OLD_SERVICE=cellgame     # 0.3.0 改名之前的服务名
@@ -137,7 +139,7 @@ EOF
     as_root systemctl daemon-reload
 }
 
-need_service() { has_systemd && [ -f "$UNIT" ] || die "还没有安装服务：先运行 ./server/server.sh install（或用 ./server/server.sh run 在前台运行）"; }
+need_service() { has_systemd && [ -f "$UNIT" ] || die "还没有安装服务：先运行 $SELF install（或用 $SELF run 在前台运行）"; }
 
 # 改名前装的服务会占着同一个端口。它可能指向另一份游戏，所以让服主自己决定。
 refuse_old_service() {
@@ -156,6 +158,14 @@ public_ip() {
     return 0
 }
 
+# 服务原来在另一个文件夹里运行时，世界设置也还在那里。
+explain_move() {
+    local old=$1
+    [ -n "$old" ] && [ "$old" != "$ROOT" ] || return 0
+    say "服务原来在 $old 运行，现在改用 $ROOT 和这里的 server.properties。"
+    [ ! -f "$old/server.properties" ] || echo "  想沿用原来的设置：cp \"$old/server.properties\" \"$PROPS\" && $SELF restart"
+}
+
 summary() {
     local port web ip
     port=$(game_port); web=$(web_port); ip=$(public_ip)
@@ -164,7 +174,7 @@ summary() {
     echo "  玩家连接地址：ws://$ip:$port"
     echo "  观察台网页：  http://$ip:$web/"
     echo "  云服务器请在控制台的安全组里放行 TCP $port（观察台还需要 $web）。"
-    echo "  常用：./server/server.sh status | logs | restart | port <新端口>"
+    echo "  常用：$SELF status | logs | restart | port <新端口>"
 }
 
 # ── commands ──────────────────────────────────────────────────────────────
@@ -188,6 +198,8 @@ cmd_install() {
     check_config
     open_ports "$(game_port)" "$(web_port)"
     if has_systemd; then
+        local old=""
+        [ ! -f "$UNIT" ] || old=$(sed -n 's/^WorkingDirectory=//p' "$UNIT")
         write_unit
         as_root systemctl enable --quiet "$SERVICE"
         as_root systemctl restart "$SERVICE"
@@ -195,13 +207,25 @@ cmd_install() {
         as_root systemctl is-active --quiet "$SERVICE" || { as_root journalctl -u "$SERVICE" -n 20 --no-pager; die "服务没有启动成功，见上面的日志"; }
         say "已注册开机自启服务 $SERVICE 并启动"
         summary
+        explain_move "$old"
     else
-        say "这台机器没有 systemd，无法注册服务。用 ./server/server.sh run 在前台运行（可配合 tmux 或 screen）。"
+        say "这台机器没有 systemd，无法注册服务。用 $SELF run 在前台运行（可配合 tmux 或 screen）。"
+    fi
+}
+
+cmd_run() { prepare; cd "$ROOT"; exec "$PY" -m server.main --config "$PROPS" "$@"; }
+
+cmd_up() {
+    if has_systemd && { [ "$(id -u)" -eq 0 ] || command -v sudo >/dev/null 2>&1; }; then
+        cmd_install "$@"
+    else
+        say "这台机器不能注册服务，直接在前台运行（Ctrl+C 停止）。"
+        cmd_run "$@"
     fi
 }
 
 cmd_port() {
-    local usage="用法：./server/server.sh port <游戏端口> [--web-port <网页端口>]"
+    local usage="用法：$SELF port <游戏端口> [--web-port <网页端口>]"
     local port=${1:-} web=""
     [ -n "$port" ] || die "$usage"
     valid_port "$port"
@@ -229,14 +253,15 @@ cmd_uninstall() {
 }
 
 case "${1:-}" in
+    up) shift; cmd_up "$@" ;;
     install) shift; cmd_install "$@" ;;
     port) shift; cmd_port "$@" ;;
     config) prepare; check_config ;;
-    run) shift; prepare; cd "$ROOT"; exec "$PY" -m server.main --config "$PROPS" "$@" ;;
+    run) shift; cmd_run "$@" ;;
     start|stop|restart) need_service; as_root systemctl "$1" "$SERVICE"; { as_root systemctl --no-pager status "$SERVICE" || true; } | head -n 5 ;;
     status) need_service; as_root systemctl --no-pager status "$SERVICE" || true ;;
     logs) need_service; as_root journalctl -u "$SERVICE" -f -n 50 ;;
     uninstall) cmd_uninstall ;;
-    ""|-h|--help|help) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//' ;;
-    *) die "未知命令：$1（运行 ./server/server.sh help 查看用法）" ;;
+    ""|-h|--help|help) sed -n '2,16p' "$0" | sed -e 's/^# \{0,1\}//' -e "s|\./server/server\.sh|$SELF|" ;;
+    *) die "未知命令：$1（运行 $SELF help 查看用法）" ;;
 esac

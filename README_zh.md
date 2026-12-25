@@ -35,6 +35,15 @@ Cell Tide 是免费的开源游戏。下载[游戏压缩包](https://github.com/
 
 想一个人先玩，Windows 双击 `Start-Game.bat`，macOS / Linux 运行 `./start-game.sh`：它会启动服务端和客户端，并在浏览器里打开[物种实验室](http://localhost:8081/)。镜头会对准你的细胞，地图上的卡片带你走完第一局；开局不久会来一群“原住民”作对手。多人游戏时，服主运行 `Start-Server.bat` 或 `./start-game.sh server`（[世界观察台](http://localhost:8080/)），每位玩家运行 `Start-Client.bat` 或 `./start-game.sh client`。加入其他服务器时，在物种实验室右上角的“连接与资料”里输入其 WebSocket 地址。
 
+**在 Linux 服务器上开服：**
+
+```bash
+git clone https://github.com/angushushu/celltide.git && cd celltide
+./start-server.sh
+```
+
+它会装好依赖，注册开机自启的服务并启动，然后显示玩家要填的地址。`./start-server.sh status`、`logs`、`port 25565` 等用来管理，`./start-server.sh help` 列出全部命令。云服务器还要在控制台的安全组里放行游戏端口（默认 TCP 8765）。更新时运行 `git pull`，再运行一次 `./start-server.sh`。
+
 <details>
 <summary>手动启动</summary>
 

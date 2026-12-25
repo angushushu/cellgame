@@ -123,6 +123,17 @@ class WorldArrays:
         return {f: getattr(self, f) for f in WORLD_FIELDS}
 
     @classmethod
+    def around(cls, layers, w, h):
+        """A world that shares these flat arrays, one per WORLD_FIELDS; it has no server-private fields."""
+        world = object.__new__(cls)
+        world.w, world.h = w, h
+        for f in WORLD_FIELDS:
+            setattr(world, f, layers[f].reshape(h, w))
+        world.cell_id = np.zeros((h, w), dtype=np.uint32)
+        world.fauna_energy = np.zeros((h, w), dtype=np.int16)
+        return world
+
+    @classmethod
     def from_dict(cls, d, w=WORLD_W, h=WORLD_H):
         arr = cls(w, h)
         for f in WORLD_FIELDS:

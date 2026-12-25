@@ -19,15 +19,16 @@ def check_contents(path: Path, tag: str) -> list[str]:
         assert all(name.startswith(f"{tag}/") for name in names), "one top folder"
         inner = {name[len(tag) + 1:]: archive.getinfo(name) for name in names}
         for needed in ("LICENSE", "README.md", "README_zh.md", "requirements.txt", "Start-Game.bat",
-                       "start-game.sh", "shared/flow_editor.js", "server/spectator.html", "species/composer.py"):
+                       "start-game.sh", "start-server.sh", "server/server.sh", "shared/flow_editor.js", "server/spectator.html", "species/composer.py"):
             assert needed in inner, needed
         for absent in ("server.properties", "client.properties", ".gitignore", "tools/make_release.py"):
             assert absent not in inner, absent
         assert not any(name.startswith(("venv/", ".github/", "dist")) or "__pycache__" in name for name in inner)
         assert "GNU GENERAL PUBLIC LICENSE" in archive.read(f"{tag}/LICENSE").decode()
-        assert inner["start-game.sh"].external_attr >> 16 == 0o100755, "launcher is executable"
+        for script in ("start-game.sh", "start-server.sh", "server/server.sh"):
+            assert inner[script].external_attr >> 16 == 0o100755, f"{script} is executable"
+            assert b"\r\n" not in archive.read(f"{tag}/{script}"), f"{script} needs LF"
         assert inner["README.md"].external_attr >> 16 == 0o100644
-        assert b"\r\n" not in archive.read(f"{tag}/start-game.sh"), "sh needs LF"
         bat = archive.read(f"{tag}/Start-Game.bat")
         assert bat.count(b"\n") == bat.count(b"\r\n") > 10, "bat needs CRLF"
     return list(inner)

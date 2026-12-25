@@ -2,7 +2,8 @@
 
 One websockets server on the game port:
   path "/"          game clients (hello / submit_rules / intentions ...)
-  path "/spectate"  spectators (snapshot once, then deltas, no login)
+  path "/spectate"  spectators (snapshot once, then deltas, no login);
+                    "?compact=<format>" asks for the compact map
 One stdlib HTTP server on the spectator port serves spectator.html and
 a JSON polling fallback (GET /api/snapshot, GET /api/players).
 
@@ -22,18 +23,23 @@ import numpy as np
 
 from celltide import __version__
 from celltide.shared.chat import CHAT_HISTORY_LIMIT, CHAT_INTERVAL_SECONDS, validate_chat_text
+from celltide.shared.compact_map import FORMAT as COMPACT_FORMAT
+from celltide.shared.compact_sense import ANSWER, SenseSender, StaleAnswer
 from celltide.shared.manifest import build_manifest, is_legacy, manifest_hash
 from celltide.shared import WEB_ASSETS
 from celltide.shared.models import WorldArrays
+from celltide.shared.observation import intentions_to_v2
 from celltide.shared.profiles import default_color, validate_profile
-from celltide.shared.protocol import array_to_b64, decode_msg, encode_msg, integer_rows
+from celltide.shared.protocol import ProtocolError, array_to_b64, decode_msg, encode_msg, integer_rows
 from celltide.shared.contract import PROTOCOL_VERSION, CONTRACT_VERSION, MAX_SILENT_TICKS, describe_contract, protocol_schema, negotiate_protocol
 from celltide.shared.tick_utils import apply_delta
 from .leaderboard import OBJECTIVE_FIELDS, Leaderboard
+from .map_stream import MapStream
 from .natives import Natives
 
 EVENT_POLL_SECONDS = 0.5     # longest the event reader blocks, so also its share of the exit time
 CLOSE_TIMEOUT_SECONDS = 2.0  # how long clients get to answer the closing handshake at exit
+LATE_ANSWER = "行动不属于当前观察时刻"
 LEAVE_TEXT = {"disconnect": "离开了世界", "timeout": "超时掉线了"}
 
 try:
@@ -71,6 +77,7 @@ class GameServer:
         self.world_config = world_config or {}
         self.players = {}          # pid -> {"ws": ws, "name": str, "rules": str}
         self.spectators = set()    # websockets
+        self.map_stream = MapStream(self.log)   # the compact map, for newer clients and the spectator page
         self._pid_counter = itertools.count(1)
         self._chat_counter = itertools.count(1)
         self.chat_clock = time.monotonic
@@ -150,22 +157,27 @@ class GameServer:
 
     # -- websocket handlers --------------------------------------------------
     async def handler(self, ws, path_arg=None):
-        path = _ws_path(ws, path_arg)
+        path, _, query = _ws_path(ws, path_arg).partition("?")
         self.connections.add(ws)
         try:
             if path == "/spectate":
-                await self.handle_spectator(ws)
+                await self.handle_spectator(ws, compact=query == f"compact={COMPACT_FORMAT}")
             else:
                 await self.handle_game(ws)
         except ConnectionClosed:
             pass    # a closed browser or client window is a normal way to leave
         finally:
             self.connections.discard(ws)
+            self.map_stream.leave(ws)
 
     async def handle_game(self, ws):
         pid = None
         try:
             async for raw in ws:
+                if isinstance(raw, bytes) and raw[:1] == bytes([ANSWER]):
+                    if pid is not None:
+                        await self.take_compact_answer(pid, ws, raw)
+                    continue
                 try:
                     mtype, payload = decode_msg(raw)
                 except Exception:
@@ -194,17 +206,16 @@ class GameServer:
                         pid = None
                         await ws.send(encode_msg("error", code="bad_profile", message=str(exc)))
                         continue
-                    self.players[pid] = {"ws": ws, "name": name, "color": color, "rules": ""}
+                    compact = payload.get("compact") == COMPACT_FORMAT
+                    self.players[pid] = {"ws": ws, "name": name, "color": color, "rules": "",
+                                         "compact": compact, "sense": None}
+                    if compact:
+                        self.map_stream.expected.add(ws)
                     self.cmd_queue.put(("join", pid, name, color))
                     # the sim's first snapshot event may still be in
                     # flight; wait briefly for the world mirror. Players in
                     # non-legacy worlds never receive it, so skip the work.
-                    snap = None
-                    for _ in range(30 if self.legacy else 0):
-                        snap = self.snapshot_payload()
-                        if snap is not None:
-                            break
-                        await asyncio.sleep(0.1)
+                    has_map = self.legacy and await self.world_arrives()
                     world = self.manifest["world"]
                     await ws.send(encode_msg(
                         "welcome", player_id=pid, world_w=world["width"], world_h=world["height"],
@@ -213,16 +224,19 @@ class GameServer:
                         max_silent_ticks=MAX_SILENT_TICKS,
                         ruleset_summary="demo v0.2", player_name=name,
                         player_color=color, features={"chat": True, "leaderboard": self.leaderboard.enabled,
-                                                       "game_mode": self.world_config.get("game_mode", "mixed")},
+                                                       "game_mode": self.world_config.get("game_mode", "mixed"),
+                                                       "compact": COMPACT_FORMAT if compact else 0},
                         protocol_version=selected_protocol, contract_version=CONTRACT_VERSION,
                         interfaces=describe_contract()["interfaces"],
                         intention_format=1 if self.legacy else 2,
                         manifest=self.manifest, manifest_hash=self.manifest_digest,
                         players=[{"player_id": p, "name": info["name"], "color": info["color"]}
                                  for p, info in self.players.items()]))
+                    if compact:     # from here on the client can read it
+                        self.players[pid]["sense"] = SenseSender(self.manifest)
                     # Players in non-legacy worlds only learn what they perceive.
-                    if snap is not None and self.legacy:
-                        await ws.send(encode_msg("world_snapshot", **snap))
+                    if has_map:
+                        await self.send_whole_map(ws, compact)
                     await ws.send(encode_msg("chat_history", messages=list(self.chat_history)))
                     self.log(f"player {pid} ({name}) joined")
                 elif mtype == "update_profile" and pid is not None:
@@ -307,10 +321,15 @@ class GameServer:
                         continue
                     observed_tick = self.players[pid].get("last_observation_tick")
                     if observed_tick is None or tick != observed_tick:
-                        await ws.send(encode_msg("error", code="bad_tick", message="行动不属于当前观察时刻"))
+                        await ws.send(encode_msg("error", code="bad_tick", message=LATE_ANSWER))
                         continue
                     self.players[pid]["last_intent_tick"] = tick
                     self.cmd_queue.put(("intentions", pid, payload.get("tick"), arr))
+                elif mtype == "resync" and pid is not None and self.players[pid]["sense"] is not None:
+                    # The client lost its place in the compact messages.
+                    self.players[pid]["lost"] = True
+                    if self.legacy and self.world is not None:
+                        await self.send_whole_map(ws, True)
                 elif mtype == "ping":
                     await ws.send(encode_msg("pong"))
         finally:
@@ -318,6 +337,45 @@ class GameServer:
                 self.players.pop(pid, None)
                 self.cmd_queue.put(("leave", pid))
                 self.log(f"player {pid} left (disconnect -> death)")
+
+    async def take_compact_answer(self, pid, ws, raw):
+        """Intentions in the form of shared/compact_sense.py."""
+        info = self.players[pid]
+        try:
+            if info["sense"] is None:
+                raise ProtocolError("没有商定紧凑格式")
+            tick, rows = info["sense"].read_answer(raw)
+        except StaleAnswer:
+            await ws.send(encode_msg("error", code="bad_tick", message=LATE_ANSWER))
+            return
+        except ProtocolError as exc:
+            await ws.send(encode_msg("error", code="bad_intentions", message=str(exc)))
+            return
+        last = info.get("last_intent_tick")
+        if last is not None and tick <= last:
+            return
+        info["last_intent_tick"] = tick
+        if not self.legacy:
+            rows = intentions_to_v2(rows, {"cells": info["sense"].cells})
+        self.cmd_queue.put(("intentions", pid, tick, rows))
+
+    async def world_arrives(self):
+        """Whether there is a map to send, after giving the sim's first one time to get here."""
+        for _ in range(30):
+            if self.world is not None:
+                return True
+            await asyncio.sleep(0.1)
+        return False
+
+    async def send_whole_map(self, ws, compact):
+        if compact:
+            try:
+                await self.map_stream.join(ws, self.world, self.world_tick, self.organism_stats)
+                return
+            except Exception as exc:  # noqa: BLE001 - the long form always works
+                self.log(f"compact map failed, using the long form: {exc!r}")
+                self.map_stream.expected.discard(ws)
+        await ws.send(encode_msg("world_snapshot", **self.snapshot_payload()))
 
     def client_supported(self, version):
         try:
@@ -350,17 +408,13 @@ class GameServer:
     def map_public(self):
         return self.manifest["visibility"]["spectator"] == "full"
 
-    async def handle_spectator(self, ws):
+    async def handle_spectator(self, ws, compact=False):
+        if compact:
+            self.map_stream.expected.add(ws)
         self.spectators.add(ws)
         try:
-            snap = None
-            for _ in range(30 if self.map_public else 0):
-                snap = self.snapshot_payload()
-                if snap is not None:
-                    break
-                await asyncio.sleep(0.1)
-            if snap is not None:
-                await ws.send(encode_msg("world_snapshot", **snap))
+            if self.map_public and await self.world_arrives():
+                await self.send_whole_map(ws, compact)
             await ws.send(encode_msg("chat_history", messages=list(self.chat_history)))
             async for raw in ws:
                 try:
@@ -369,6 +423,8 @@ class GameServer:
                     continue
                 if mtype == "ping":
                     await ws.send(encode_msg("pong"))
+                elif mtype == "resync" and compact and self.map_public and self.world is not None:
+                    await self.send_whole_map(ws, True)
         finally:
             self.spectators.discard(ws)
 
@@ -381,18 +437,54 @@ class GameServer:
         except Exception:
             pass
 
-    async def broadcast(self, msg, skip=None, include_players=True, include_spectators=True):
+    async def broadcast(self, msg, skip=None):
+        await self.send_all([info["ws"] for pid, info in list(self.players.items()) if pid != skip]
+                            + list(self.spectators), msg)
+
+    async def send_all(self, peers, msg):
         async def send_one(ws):
             try:
                 await asyncio.wait_for(ws.send(msg), timeout=1.0)
             except Exception:
                 pass
-        peers = [info["ws"] for pid, info in list(self.players.items())
-                 if pid != skip and include_players]
-        if include_spectators:
-            peers.extend(list(self.spectators))
         if peers:
             await asyncio.gather(*(send_one(ws) for ws in peers))
+
+    async def publish_delta(self, delta):
+        """Bring this process's copy of the world up to date, then everyone who may see all of it."""
+        async with self.map_stream.changing():
+            self.apply_delta_to_mirror(delta)
+            compact = await self.map_stream.delta(self.world, delta) if self.world is not None else None
+            receivers = list(self.map_stream.receivers)
+        viewers = [info["ws"] for info in list(self.players.values())] if self.legacy else []
+        if self.map_public:
+            viewers.extend(self.spectators)
+        # Whole map layers: only worth writing out when somebody receives them.
+        others = [ws for ws in viewers if ws not in self.map_stream.expected]
+        sending = [self.send_all(receivers, compact)] if compact is not None else []
+        if others:
+            sending.append(self.send_all(others, encode_msg("world_delta", **delta)))
+        await asyncio.gather(*sending)
+
+    async def publish_sense(self, pid, batch):
+        """What a player perceives in a world with the older arrays."""
+        await self.perceive(pid, batch["local_observation"], "sense_batch", batch)
+
+    async def publish_observation(self, pid, observation):
+        await self.perceive(pid, observation, "observation", observation)
+
+    async def perceive(self, pid, observation, long_type, long_form):
+        """Send a player its observation, in the long form if this client or this observation needs that."""
+        info = self.players.get(pid)
+        if info is None or (info["compact"] and info["sense"] is None):
+            return      # it left, or has not been welcomed yet and could not read it
+        info["last_observation_tick"] = observation["tick"]
+        sender, message = info["sense"], None
+        if sender is not None:
+            if info.pop("lost", False):
+                sender.forget()
+            message = await asyncio.to_thread(sender.message, observation)
+        await self.send_to_player(pid, message or encode_msg(long_type, **long_form))
 
     async def system_chat(self, text):
         """A world notice in the chat log (joins, leaves, extinctions), shown greyed out.
@@ -450,24 +542,11 @@ class GameServer:
             if kind == "snapshot":
                 self.apply_snapshot(event[1])
             elif kind == "sense":
-                _, pid, batch = event
-                if pid in self.players:
-                    self.players[pid]["last_observation_tick"] = batch["tick"]
-                await self.send_to_player(
-                    pid, encode_msg("sense_batch", **batch))
+                await self.publish_sense(*event[1:])
             elif kind == "observation":
-                _, pid, observation = event
-                if pid in self.players:
-                    self.players[pid]["last_observation_tick"] = observation["tick"]
-                await self.send_to_player(pid, encode_msg("observation", **observation))
+                await self.publish_observation(*event[1:])
             elif kind == "delta":
-                delta = event[1]
-                self.apply_delta_to_mirror(delta)
-                # Whole map layers: only worth writing out when somebody receives them.
-                if (self.legacy and self.players) or (self.map_public and self.spectators):
-                    await self.broadcast(encode_msg("world_delta", **delta),
-                                         include_players=self.legacy,
-                                         include_spectators=self.map_public)
+                await self.publish_delta(event[1])
             elif kind == "player_joined":
                 _, pid, name, *extra = event
                 info = self.players.get(pid)
